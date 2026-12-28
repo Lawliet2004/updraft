@@ -209,6 +209,10 @@ pub(crate) const INSTALL: &[&str] = &[
     "تثبيت",
 ];
 
+/// Keeps something without replacing or sending anything. Only whole names.
+pub(crate) const DRAFT: &[&str] =
+    &["save draft", "save as draft", "save to drafts", "save for later", "save it for later"];
+
 pub(crate) const OVERWRITE: &[&str] = &[
     "replace",
     "overwrite",

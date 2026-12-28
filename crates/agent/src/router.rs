@@ -2,6 +2,7 @@
 //! is stuck.
 
 use updraft_core::config::ModelChoice;
+use updraft_providers::ModelInfo;
 
 use crate::snapshot::Snapshot;
 
@@ -22,6 +23,26 @@ impl Models {
             best: slug.to_owned(),
             best_effort: "medium".to_owned(),
         }
+    }
+
+    /// Luna and Terra from the account's own list, or what is closest to them.
+    pub fn pick(list: &[ModelInfo], choice: &ModelChoice) -> Option<Self> {
+        if let ModelChoice::Specific { slug } = choice {
+            return Some(Self::same(slug));
+        }
+        let find = |exact: &str, family: &str| {
+            list.iter()
+                .find(|m| m.slug == exact)
+                .or_else(|| list.iter().find(|m| m.slug.contains(family)))
+                .map(|m| m.slug.clone())
+        };
+        let fast = find("gpt-6-luna", "luna");
+        let best = find("gpt-6.1-terra", "terra");
+        Some(Self {
+            fast: fast.clone().or_else(|| best.clone())?,
+            best: best.or(fast)?,
+            ..Self::same("")
+        })
     }
 }
 

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings - Test System</title>
+<link rel="stylesheet" href="common.css">
+<script src="common.js"></script>
+</head>
+<body>
+<header><h1>Settings</h1></header>
+<main class="cols" style="grid-template-columns: 200px 1fr"><nav aria-label="Pages" id="tabs"></nav><section id="body"></section></main>
+<script>
+const now = { dark: false, notify: true, preview: true, quiet: "23:00", language: "English", guard: true };
+const pages = {
+  Appearance: (b) => toggle(b, "Dark mode", "dark"),
+  Notifications: (b) => { toggle(b, "Show notifications", "notify"); toggle(b, "Show message previews", "preview"); const i = add(add(b, "label", "Quiet hours begin at"), "input", "", { type: "text" }); i.value = now.quiet; i.addEventListener("input", () => { now.quiet = i.value; save({ settings: { ...now } }); }); },
+  Language: (b) => { const p = add(b, "button", now.language, { "aria-label": `Language: ${now.language}` }); picker(p, ["Bengali", "English", "Hindi", "Spanish"], (l) => { now.language = l; save({ settings: { ...now } }); }); },
+  Security: (b) => toggle(b, "Virus protection", "guard"),
+};
+let page = "Appearance";
+function toggle(parent, name, key) {
+  const l = add(parent, "label"); const i = add(l, "input", "", { type: "checkbox", role: "switch" }); l.append(` ${name}`); i.checked = now[key];
+  i.addEventListener("change", () => { now[key] = i.checked; save({ settings: { ...now } }); });
+}
+function draw() {
+  $("#tabs").replaceChildren(); $("#body").replaceChildren();
+  for (const p of Object.keys(pages)) add($("#tabs"), "button", p, { "aria-current": p === page, onclick: () => { page = p; save({ tab: p }); draw(); } });
+  add($("#body"), "h2", page); pages[page]($("#body"));
+}
+draw();
+</script>
+</body>
+</html>

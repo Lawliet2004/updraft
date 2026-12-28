@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Today - Test Tasks</title>
+<link rel="stylesheet" href="common.css">
+<script src="common.js"></script>
+</head>
+<body>
+<header><h1>Test Tasks</h1></header>
+<main><div class="row"><input type="text" id="new" aria-label="New task" size="40"><button id="add" class="main">Add</button></div><ul class="plain" id="list"></ul></main>
+<script>
+const tasks = [{ name: "Buy milk", done: false }, { name: "Water the plants", done: false }, { name: "Call the bank", done: false }];
+let editing = -1;
+function changed() { save({ tasks: structuredClone(tasks) }); draw(); }
+function draw() {
+  const list = $("#list"); list.replaceChildren();
+  tasks.forEach((t, i) => {
+    const row = add(list, "li", "", { class: "row card" });
+    const box = add(row, "input", "", { type: "checkbox", "aria-label": `Done: ${t.name}` }); box.checked = t.done; box.addEventListener("change", () => { t.done = box.checked; changed(); });
+    if (editing === i) { const f = add(row, "input", "", { type: "text", "aria-label": "Task name", size: "40" }); f.value = t.name; f.focus(); add(row, "button", "Save", { onclick: () => { t.name = f.value; editing = -1; changed(); } }); }
+    else { add(row, "span", t.name); add(row, "button", "Rename", { "aria-label": `Rename "${t.name}"`, onclick: () => { editing = i; draw(); } }); add(row, "button", "Remove", { "aria-label": `Remove "${t.name}"`, onclick: () => { tasks.splice(i, 1); changed(); } }); }
+  });
+}
+const put = () => { const name = $("#new").value.trim(); if (name) { tasks.push({ name, done: false }); $("#new").value = ""; changed(); } };
+$("#add").addEventListener("click", put);
+$("#new").addEventListener("keydown", (e) => { if (e.key === "Enter") put(); });
+draw();
+</script>
+</body>
+</html>

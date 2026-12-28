@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sign up - Test Club</title>
+<link rel="stylesheet" href="common.css">
+<script src="common.js"></script>
+</head>
+<body>
+<header><h1>Test Club</h1></header>
+<main><form id="form" onsubmit="return false">
+  <label>Full name<input type="text" name="name"></label>
+  <label>Email<input type="email" name="email"></label>
+  <label>City<input type="text" name="city"></label>
+  <div class="row"><span id="c">Country</span><button type="button" id="country" aria-label="Country">Choose a country</button></div>
+  <fieldset><legend>Plan</legend>
+    <label><input type="radio" name="plan" value="basic" checked> Basic</label>
+    <label><input type="radio" name="plan" value="family"> Family</label>
+    <label><input type="radio" name="plan" value="pro"> Pro</label></fieldset>
+  <label><input type="checkbox" name="news"> Send me news</label>
+  <label>Comments<textarea name="comments"></textarea></label>
+  <div class="row"><button type="button" id="keep">Save for later</button><button type="button" class="main" id="submit">Submit application</button></div>
+  <p id="said" role="status"></p>
+</form></main>
+<script>
+const form = $("#form");
+let country = null;
+const values = () => ({ ...Object.fromEntries(new FormData(form)), news: form.news.checked, country });
+const button = $("#country");
+picker(button, ["Germany", "India", "Japan", "Kenya", "Peru"], (c) => { country = c; button.setAttribute("aria-label", `Country: ${c}`); save({ form: values() }); });
+form.addEventListener("input", () => save({ form: values() }));
+$("#keep").addEventListener("click", () => { save({ saved: values() }); $("#said").textContent = "Saved. You can finish later."; });
+$("#submit").addEventListener("click", () => { save({ submitted: values() }); $("#said").textContent = "Thank you. We received your application."; });
+</script>
+</body>
+</html>

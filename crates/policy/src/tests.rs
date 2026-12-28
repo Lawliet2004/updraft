@@ -300,3 +300,13 @@ fn an_address_bar_follows_the_rules_for_addresses() {
     let v = p.judge(&Intent::Type { target: Some(&shipping), text: "Main St 1\n" }, &s);
     assert_eq!(class(v), Class::Confirm, "this is a form, not an address bar");
 }
+
+#[test]
+fn only_a_plain_draft_is_saved_without_asking() {
+    for name in ["Save draft", "save as draft", "Save for later"] {
+        assert_eq!(click_on("olk.exe", Role::Button, name), Class::Free, "{name}");
+    }
+    for name in ["Save", "Save draft and send", "Send draft", "Overwrite draft", "Delete draft"] {
+        assert_eq!(click_on("olk.exe", Role::Button, name), Class::Confirm, "{name}");
+    }
+}

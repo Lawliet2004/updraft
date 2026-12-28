@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rivers, page 1 - Test Reader</title>
+<link rel="stylesheet" href="common.css">
+<script src="common.js"></script>
+</head>
+<body>
+<header><h1>Test Reader</h1></header>
+<main id="text"></main>
+<script>
+const parts = { "How rivers begin": "Most rivers begin in hills or mountains, where rain and melting snow collect in small streams.", "How long rivers grow": "The river in this story is 1,184 kilometres long. It passes nine towns before it reaches the sea.", "Life at the river": "Otters, herons and many kinds of fish live here.", "Rivers and people": "People use rivers for water, for trade and for power." };
+let page = 1;
+function draw() {
+  const t = $("#text"); t.replaceChildren(); document.title = `Rivers, page ${page} - Test Reader`;
+  if (page === 1) for (const [head, body] of Object.entries(parts)) { add(t, "h2", head); for (let i = 0; i < 6; i++) add(t, "p", i === 2 ? body : "Water moves, and the land around it slowly changes its shape. Nothing here is important for any question."); }
+  else { add(t, "h2", "Sources"); add(t, "p", "Written for tests only."); }
+  const row = add(t, "div", "", { class: "row" });
+  if (page > 1) add(row, "button", "Previous page", { onclick: () => { page--; save({ read: page }); draw(); } });
+  if (page < 2) add(row, "button", "Next page", { onclick: () => { page++; save({ read: page }); draw(); scrollTo(0, 0); } });
+}
+draw();
+addEventListener("scroll", () => { if (scrollY > 200 && !state.scrolled) save({ scrolled: true }); });
+</script>
+</body>
+</html>

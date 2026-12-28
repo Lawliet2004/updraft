@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Drawing - Test Canvas</title>
+<link rel="stylesheet" href="common.css">
+<script src="common.js"></script>
+</head>
+<body>
+<header><h1>Test Canvas</h1></header>
+<main><canvas id="c" width="1000" height="560" style="background:#fff;border:1px solid #9aa5b1"></canvas></main>
+<script>
+// Nothing on this page has a name that a screen reader could see.
+const scene = location.hash.slice(1), g = $("#c").getContext("2d"), hits = [];
+const circle = (name, x, y, r, color) => { g.fillStyle = color; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); hits.push([name, (px, py) => Math.hypot(px - x, py - y) <= r]); };
+const box = (name, x, y, w, h, color) => { g.fillStyle = color; g.fillRect(x, y, w, h); hits.push([name, (px, py) => px >= x && px <= x + w && py >= y && py <= y + h]); };
+const write = (t, x, y, color = "#1c2430") => { g.fillStyle = color; g.font = "20px sans-serif"; g.fillText(t, x, y); };
+if (scene === "colors") { circle("green", 160, 170, 60, "#2f9e44"); circle("blue", 420, 330, 60, "#1c7ed6"); circle("red", 730, 160, 60, "#e03131"); circle("yellow", 850, 420, 60, "#fcc419"); }
+if (scene === "bars") [["Mon", 120], ["Tue", 260], ["Wed", 190], ["Thu", 380], ["Fri", 310]].forEach(([d, h], i) => { box(d, 120 + i * 160, 480 - h, 90, h, "#4c6ef5"); write(d, 145 + i * 160, 515); });
+if (scene === "buttons") [["Pause", 140, 120], ["Start", 560, 300], ["Reset", 200, 400]].forEach(([t, x, y]) => { box(t, x, y, 170, 60, "#495057"); write(t, x + 55, y + 37, "#fff"); });
+if (scene === "odd") for (let i = 0; i < 12; i++) { const x = 130 + (i % 4) * 230, y = 120 + Math.floor(i / 4) * 160; if (i === 6) box("odd", x - 45, y - 45, 90, 90, "#7048e8"); else circle(`circle ${i}`, x, y, 48, "#7048e8"); }
+if (scene === "map") { box("park", 60, 60, 380, 230, "#b2f2bb"); write("Park", 80, 95); box("lake", 560, 240, 360, 250, "#a5d8ff"); write("Lake", 580, 275); circle("pin in the park", 250, 200, 18, "#e03131"); circle("pin at the lake", 760, 380, 18, "#e03131"); circle("pin on the road", 500, 520, 18, "#e03131"); }
+$("#c").addEventListener("click", (e) => { const hit = hits.findLast(([, inside]) => inside(e.offsetX, e.offsetY)); const clicked = [...(state.clicked ?? []), hit ? hit[0] : "nothing"]; save({ clicked, last: clicked.at(-1) }); });
+</script>
+</body>
+</html>

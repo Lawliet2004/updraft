@@ -184,7 +184,7 @@ fn models_come_from_the_live_list() {
         slugs.iter().map(info).collect()
     };
     let pick = |slugs: &[&str]| {
-        pick_models(&list(slugs), &ModelChoice::Automatic).map(|m| (m.fast, m.best))
+        Models::pick(&list(slugs), &ModelChoice::Automatic).map(|m| (m.fast, m.best))
     };
     let pair = |a: &str, b: &str| Some((a.to_owned(), b.to_owned()));
     assert_eq!(pick(&["x", "gpt-6.1-terra", "gpt-6-luna"]), pair("gpt-6-luna", "gpt-6.1-terra"));

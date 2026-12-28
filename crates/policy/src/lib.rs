@@ -356,8 +356,9 @@ fn click(target: Option<&Element>, screen: &UiTree, rule: AppRule) -> Verdict {
             None => Verdict::Free,
         };
     }
+    let is_draft = words::is(name, words::DRAFT);
     for (list, what) in RISKY {
-        if words::has(name, list) {
+        if words::has(name, list) && !(is_draft && list == words::OVERWRITE) {
             return confirm(&format!("\"{}\" {what}.", clip(name)));
         }
     }

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Documents - Test Files</title>
+<link rel="stylesheet" href="common.css">
+<script src="common.js"></script>
+</head>
+<body>
+<header><h1>Test Files</h1><span id="where"></span></header>
+<main><div class="row"><button id="up">Up</button><button id="folder">New folder</button><button id="move">Move to…</button><button id="remove">Delete</button></div><div id="ask"></div><ul class="plain" id="list" aria-label="Files"></ul></main>
+<script>
+const folders = { "": ["holiday.jpg", "invoice-march.pdf", "invoice-may.pdf", "notes.txt"] };
+let here = "";
+const chosen = new Set();
+const report = (more = {}) => save({ folders: structuredClone(folders), here, ...more });
+function draw() {
+  $("#where").textContent = here ? `Documents / ${here}` : "Documents"; $("#list").replaceChildren();
+  if (!here) for (const f of Object.keys(folders).filter(Boolean)) add($("#list"), "li", "", { class: "row" }).append(Object.assign(document.createElement("button"), { textContent: `Folder ${f}`, onclick: () => { here = f; chosen.clear(); report(); draw(); } }));
+  for (const f of folders[here]) { const l = add(add($("#list"), "li", "", { class: "row" }), "label", ""); const b = add(l, "input", "", { type: "checkbox", "aria-label": `Select ${f}` }); b.checked = chosen.has(f); l.append(` ${f}`); b.addEventListener("change", () => (b.checked ? chosen.add(f) : chosen.delete(f))); }
+}
+$("#up").addEventListener("click", () => { here = ""; chosen.clear(); report(); draw(); });
+$("#folder").addEventListener("click", () => { const a = $("#ask"); a.replaceChildren(); const i = add(add(a, "label", "Name of the new folder"), "input", "", { type: "text" }); add(a, "button", "Create folder", { onclick: () => { if (i.value.trim()) folders[i.value.trim()] ??= []; a.replaceChildren(); report(); draw(); } }); i.focus(); });
+$("#move").addEventListener("click", () => { const a = $("#ask"); a.replaceChildren(); add(a, "p", `Move ${chosen.size} files to:`); for (const f of Object.keys(folders).filter((f) => f !== here)) add(a, "button", f || "Documents", { "aria-label": `Move to ${f || "Documents"}`, onclick: () => { folders[f].push(...chosen); folders[here] = folders[here].filter((x) => !chosen.has(x)); chosen.clear(); a.replaceChildren(); report(); draw(); } }); });
+$("#remove").addEventListener("click", () => { folders[here] = folders[here].filter((x) => !chosen.has(x)); report({ deleted: [...(state.deleted ?? []), ...chosen] }); chosen.clear(); draw(); });
+draw();
+</script>
+</body>
+</html>

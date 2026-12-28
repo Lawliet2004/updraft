@@ -1,0 +1,21 @@
+body { font: 16px/1.5 system-ui, sans-serif; margin: 0; color: #1c2430; background: #f4f5f7; }
+header { background: #243b53; color: #fff; padding: 12px 24px; display: flex; gap: 16px; align-items: center; }
+header h1 { font-size: 18px; margin: 0; flex: 1; }
+main { padding: 24px; max-width: 1100px; }
+button, input, textarea, select { font: inherit; padding: 6px 12px; border: 1px solid #9aa5b1; border-radius: 6px; background: #fff; color: inherit; }
+button { cursor: pointer; }
+button.main { background: #0b69a3; border-color: #0b69a3; color: #fff; }
+label { display: block; margin: 10px 0; }
+label input[type="text"], label input[type="email"], label input[type="password"], textarea { display: block; width: 420px; }
+textarea { height: 110px; }
+ul.plain { list-style: none; margin: 0; padding: 0; }
+.cols { display: grid; grid-template-columns: 160px 380px 1fr; gap: 20px; }
+nav button { display: block; width: 100%; margin-bottom: 6px; text-align: left; }
+[aria-current="true"], [aria-selected="true"] { background: #d9e8f5; }
+.card { background: #fff; border: 1px solid #d3dae1; border-radius: 8px; padding: 14px; margin-bottom: 12px; }
+table { border-collapse: collapse; background: #fff; }
+td, th { border: 1px solid #d3dae1; padding: 6px 10px; text-align: left; }
+[role="listbox"] { border: 1px solid #9aa5b1; background: #fff; width: 240px; }
+[role="option"] { padding: 6px 12px; cursor: pointer; }
+.row { display: flex; gap: 10px; align-items: center; margin: 8px 0; }
+[hidden] { display: none !important; }

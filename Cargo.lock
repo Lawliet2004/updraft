@@ -5480,6 +5480,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "updraft-eval"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "base64 0.23.1",
+ "clap",
+ "futures-util",
+ "image",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-tungstenite",
+ "tokio-util",
+ "toml",
+ "tracing",
+ "tracing-subscriber",
+ "updraft-agent",
+ "updraft-auth",
+ "updraft-core",
+ "updraft-platform",
+ "updraft-platform-windows",
+ "updraft-policy",
+ "updraft-providers",
+]
+
+[[package]]
 name = "updraft-platform"
 version = "0.1.0"
 dependencies = [

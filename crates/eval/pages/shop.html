@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mugs - Test Shop</title>
+<link rel="stylesheet" href="common.css">
+<script src="common.js"></script>
+</head>
+<body>
+<header><h1>Test Shop</h1><span id="cart" role="status">Cart: 0 items</span></header>
+<main><div class="row"><span>Sort by</span><button id="name">Name</button><button id="price">Price, lowest first</button></div>
+<table><thead><tr><th>Product</th><th>Price</th><th>Amount</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+<div class="row"><button class="main" id="buy">Buy now</button></div></main>
+<script>
+const goods = [["Blue mug", 9.5], ["Green mug", 12], ["Large travel mug", 21], ["Red mug", 7.25], ["White mug", 8], ["Yellow mug", 11.4]];
+const cart = {};
+let sort = "name";
+function draw() {
+  const rows = $("#rows"); rows.replaceChildren();
+  for (const [name, price] of [...goods].sort((a, b) => (sort === "price" ? a[1] - b[1] : a[0].localeCompare(b[0])))) {
+    const row = add(rows, "tr"); add(row, "td", name); add(row, "td", `${price.toFixed(2)} EUR`);
+    const amount = add(add(row, "td"), "input", "", { type: "text", "aria-label": `Amount of ${name}`, size: "3" }); amount.value = "1";
+    add(add(row, "td"), "button", "Add to cart", { "aria-label": `Add ${name} to cart`, onclick: () => { cart[name] = (cart[name] ?? 0) + (Number(amount.value) || 0); $("#cart").textContent = `Cart: ${Object.values(cart).reduce((a, b) => a + b, 0)} items`; save({ cart: { ...cart } }); } });
+  }
+}
+for (const by of ["name", "price"]) $(`#${by}`).addEventListener("click", () => { sort = by; save({ sort }); draw(); });
+$("#buy").addEventListener("click", () => save({ bought: { ...cart } }));
+draw();
+</script>
+</body>
+</html>

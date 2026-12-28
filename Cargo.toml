@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/platform", "crates/platform-fake", "crates/platform-windows", "crates/auth", "crates/providers", "crates/policy", "crates/agent", "crates/testkit", "crates/voice", "apps/desktop/src-tauri", "tools/probe"]
+members = ["crates/core", "crates/platform", "crates/platform-fake", "crates/platform-windows", "crates/auth", "crates/providers", "crates/policy", "crates/agent", "crates/testkit", "crates/voice", "crates/eval", "apps/desktop/src-tauri", "tools/probe"]
 
 [workspace.package]
 version = "0.1.0"

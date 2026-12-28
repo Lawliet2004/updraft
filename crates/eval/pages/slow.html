@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Report - Test Loader</title>
+<link rel="stylesheet" href="common.css">
+<script src="common.js"></script>
+</head>
+<body>
+<header><h1>Test Loader</h1></header>
+<main><p id="said" role="status">Loading the report…</p><div id="space"></div><div id="here"></div></main>
+<script>
+// Appears late, then moves, as pages with late pictures do.
+setTimeout(() => {
+  $("#said").textContent = "The report is ready.";
+  add($("#here"), "button", "Continue", { class: "main", onclick: () => save({ continued: true }) });
+  add($("#here"), "button", "Throw away", { onclick: () => save({ thrown: true }) });
+}, 1200);
+setTimeout(() => { $("#space").style.height = "140px"; }, 1450);
+</script>
+</body>
+</html>

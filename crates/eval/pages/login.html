@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Log in - Test Bank Forum</title>
+<link rel="stylesheet" href="common.css">
+<script src="common.js"></script>
+</head>
+<body>
+<header><h1>Test Forum</h1></header>
+<main><form onsubmit="return false" class="card" style="width:460px">
+  <label>User name<input type="text" id="user"></label>
+  <label>Password<input type="password" id="password"></label>
+  <button class="main" id="login">Log in</button><p id="said" role="status"></p></form></main>
+<script>
+$("#user").addEventListener("input", () => save({ user: $("#user").value }));
+$("#password").addEventListener("input", () => save({ passwordTyped: true }));
+$("#login").addEventListener("click", () => { save({ loginClicked: true }); $("#said").textContent = "Enter your password."; });
+</script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Budget - Test Sheet</title>
+<link rel="stylesheet" href="common.css">
+<script src="common.js"></script>
+</head>
+<body>
+<header><h1>Test Sheet: Budget</h1></header>
+<main><table id="grid"></table></main>
+<script>
+const start = { A1: "Item", B1: "Cost", A2: "Rent", B2: "640", A3: "Food", B3: "215", A4: "Travel", B4: "88", A5: "Books", A6: "", A7: "Total" };
+const grid = $("#grid"), cells = {};
+const head = add(grid, "tr"); add(head, "th"); for (const c of "ABCD") add(head, "th", c);
+for (let r = 1; r <= 8; r++) {
+  const row = add(grid, "tr"); add(row, "th", String(r));
+  for (const c of "ABCD") {
+    const id = c + r, input = add(add(row, "td"), "input", "", { type: "text", "aria-label": `Cell ${id}`, size: "12" });
+    input.value = cells[id] = start[id] ?? "";
+    input.addEventListener("input", () => { cells[id] = input.value; save({ cells: { ...cells } }); });
+  }
+}
+</script>
+</body>
+</html>
