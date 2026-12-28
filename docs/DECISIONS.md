@@ -100,8 +100,9 @@ key that the user pressed at that moment became part of the shortcut.
 
 ## 25. The tasks run in an invisible Chrome, and also on the real screen
 The spec asks for real apps with reset scripts. Pages with their own state are
-the same on every computer, reset by themselves, and cannot harm anything. Five
-more tasks use the real Notepad and Explorer on Windows. A scripted solver
+the same on every computer, reset by themselves, and cannot harm anything. More
+tasks use real programs: Kate and Dolphin on KDE, Notepad and Explorer on
+Windows. A scripted solver
 proves that every task can be solved, without using anyone's allowance.
 
 ## 26. "Save draft" and "Save for later" need no approval
@@ -117,3 +118,61 @@ crash can quote what was on the screen.
 ## 28. The installer is not signed
 A certificate costs money and needs the owner's identity. Until then Windows
 warns about the file.
+
+## 29. Linux first (2026-12-28)
+The spec says Windows first. The owner uses Linux and asked for Linux now, so
+KDE Plasma on Wayland, which is the owner's desktop, is the first target. The
+Windows code stays and still compiles. GNOME, X11 and macOS come later.
+
+## 30. Input and pictures through the desktop portal
+The portal is the official way on Wayland, and the user allows it in a dialog of
+the system. Rejected: `/dev/uinput` and the `input` group. They need rights that
+let every program of the user read every key, also outside of a task.
+
+## 31. A script in KWin tells about windows and the pointer
+Wayland tells a program nothing about other windows. KWin's own scripting does,
+without extra rights. It also keeps our windows out of pictures.
+
+## 32. The user is noticed without reading any key
+KWin says only *that* there was input, not what. Input right after our own is not
+the user's, so letters are sent in short bursts with gaps to listen in. KWin also
+tells an installed app if Ctrl, Alt or Meta is down, but never a letter.
+Rejected: reading the keyboard directly, for the reason in 30.
+
+## 33. The bar and the marks are layer-shell panels
+An ordinary Wayland window cannot stay on top, choose its place, or leave the
+focus where it is. The library `gtk-layer-shell` is called directly, because its
+Rust package belongs to another GTK version than Tauri.
+
+## 34. Some letters are pasted into Chrome
+KDE types a letter that is not on the keyboard with a key that Chrome and all
+programs built on it ignore. "López" became "Lpez". Such text goes through the
+clipboard, only in those programs and only for lines that need it. What the user
+had copied is kept in memory and is back about 0.1 s later. The text is marked as
+private, so KDE's clipboard history does not keep it. Rejected: writing through
+accessibility, which Chrome does not offer.
+
+## 35. One wheel step depends on the version of KDE
+The portal of Plasma 6.6 to 6.8 takes "one step" as one pixel. Newer ones do not.
+The app asks KWin for its version instead of guessing.
+
+## 36. An unclear sign of the user needs a second one
+On a busy computer KWin reports our own input so late that it looks like the
+user's. The agent took that for a take-over in 29 of 120 rounds. Now an unclear
+report only stops the sending, and a second sign within a quarter of a second
+decides. How late a report may be is measured all the time. Result: no false
+take-over in 120 rounds, and none overlooked on an idle computer.
+
+## 37. The bar steps aside
+It is at the top of the screen, over the address field of a browser. When the
+agent needs a place under it, the bar moves away and returns after the task.
+Rejected: clicking through the bar, because then nobody sees what is clicked.
+
+## 38. After scrolling in Chrome, the agent waits
+Chrome reports the first movement at once and the next one only about 0.5 s
+later. A click in between could hit something else. So the agent waits for the
+true place in Chrome and programs built on it, and marks are hidden until then.
+
+## 39. No AppImage
+KDE gives an app its rights by its installed menu entry, which an AppImage does
+not have. The `.deb` brings one for the menu and one for the portal.

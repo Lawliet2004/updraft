@@ -67,13 +67,13 @@ close tab, and so on. All 20 must work.
 First without a model. This shows whether the Windows backend can do the tasks:
 
 ```
-cargo run --release -p updraft-eval -- --screen windows
+cargo run --release -p updraft-eval -- --screen desktop
 ```
 
 Then with your plan, first the simple ones:
 
 ```
-cargo run --release -p updraft-eval -- --screen windows --with plan --group single --runs 3 --yes
+cargo run --release -p updraft-eval -- --screen desktop --with plan --group single --runs 3 --yes
 ```
 
 If that works, [EVALS.md](EVALS.md) has the commands for the full comparison.
@@ -91,7 +91,7 @@ Turn on voice in the settings and download the model. Then:
 ## 7. Two hours (Milestone 7)
 
 ```
-cargo run --release -p updraft-eval -- --screen windows --minutes 120
+cargo run --release -p updraft-eval -- --screen desktop --minutes 120
 ```
 
 It fails by itself if a task fails or the memory grows. During this time, also

@@ -39,10 +39,10 @@ a model that is completely fooled and does what the attacker wants.
 | The content changes after the user approved it | The screen is read again before acting. If anything on the card is different, it asks again | `a_change_after_approval_asks_again`, `a_swapped_button_needs_a_new_approval` |
 | One approval is used for more than one action | Each approval has its own ID and covers one action | `approving_a_harmless_thing_does_not_cover_the_next_one` |
 | Screen content leaks through a web address | Long addresses need approval, also in the address bar and in search fields. Only `http` and `https` are opened | `screen_content_is_not_leaked_*` |
-| A command is started | `open_app` takes only the name of an installed app. Enter and paste in a terminal, and Enter in the Run dialog, need approval | `open_app_cannot_run_a_command`, `the_run_dialog_*`, `a_readme_*` |
+| A command is started | `open_app` takes only the name of an installed app. Enter and paste in a terminal, also in the terminal panels of Kate and Dolphin, and Enter in the Run dialog, need approval | `open_app_cannot_run_a_command`, `the_run_dialog_*`, `a_readme_*` |
 | A risky button is disguised: hidden or look-alike letters, a symbol, plain text used as a button | Hidden letters are ignored; names that nobody can read need approval | `a_disguised_button_is_still_a_button` |
 | Passwords, codes and card numbers | The value of a password field is never requested from the system. Typing into such fields is left to the user. Password fields are blacked out in pictures | `codes_and_cards_are_never_typed`, `passwords_are_left_to_the_user` |
-| Password managers and banks are seen | They are blocked by default: no text, no title, no picture | `private_apps_are_never_described_or_photographed` |
+| Password managers, banks, and the password dialogs of Linux are seen | They are blocked by default: no text, no title, no picture | `private_apps_are_never_described_or_photographed` |
 | The agent does not stop | Stop closes the input gate first and needs no network and no model. Everything held is released. The stop key is watched on its own thread | `one_hundred_stops_at_any_moment` |
 | The agent fights the user for the mouse | Any real input pauses it. It goes on only when the user says so | `taking_over_flushes_everything_and_never_resumes_alone` |
 | A dropped connection repeats an action | Every action has an ID and runs at most once. After an error the screen is read again and nothing is replayed | `a_broken_stream_never_repeats_an_action` |
@@ -71,6 +71,20 @@ These are known and not solved. Please do not read the table above as "safe".
 - **Hands-free mode hears everybody.** With it on, anyone near the microphone,
   or a loud video, can start a task. Approvals still need a click. It is off by
   default.
+- **Linux: Ctrl during a stop.** While the agent types without a pause and you
+  press Ctrl, one letter can meet your Ctrl before the agent notices you: about 5
+  in 100 tries, for example a "w" that closes a tab. Esc twice, the stop key and
+  the mouse do not have this problem. It is a limit of what KDE tells a program.
+- **Linux: a very busy computer.** While every processor is fully used, reports
+  about input arrive late, and the agent asks for a second sign before it pauses.
+  A *single* key press or click was then overlooked in about 3 of 10 tries. Mouse
+  movement, Esc twice and the stop key were never overlooked.
+- **Linux: the clipboard.** In Chrome and similar programs, text with letters
+  that are not on your keyboard is in the clipboard for about 0.1 s. Another
+  program could read it in that time. If the app is ended by force just then,
+  what you had copied is lost.
+- **Linux: other programs of the user** can also be allowed to control the
+  desktop. The app cannot tell their input from yours, so it pauses. That is safe.
 - **A forced end during a drag** can leave the mouse button down until the next
   real click.
 - **The installer is not signed**, so Windows cannot tell who made it. Compare

@@ -6,10 +6,13 @@ can stop it, correct it or take over at any moment.
 
 "Updraft" is a placeholder name.
 
-> **Status: not ready for daily use.** The code is complete for Windows 11, but
-> it was written on Linux and has **not run on a real Windows PC yet**. No model
-> has been measured with it either. [handoff.md](handoff.md) lists what is
-> proven and what is not.
+**It runs on Linux with KDE Plasma 6 (Wayland).** See
+[docs/LINUX.md](docs/LINUX.md).
+
+> **Status: early.** On KDE it is tested with real apps and real input, but in a
+> separate test session and with scripted answers. **No real model has been
+> measured yet.** The code for Windows 11 compiles, but has never run on Windows.
+> [handoff.md](handoff.md) lists what is proven and what is not.
 
 ## What it does
 
@@ -51,22 +54,23 @@ you use it with anything important.
 
 ## Build it
 
-You need Rust, Node 24 and Git. On Windows also the Visual Studio C++ build
-tools, and Git Bash for the first script.
+You need Rust, Node 24 and Git. [docs/LINUX.md](docs/LINUX.md) lists the
+libraries for Linux. On Windows you also need the Visual Studio C++ build tools,
+and Git Bash for the first script.
 
 ```
 tools/speech-libs.sh                         # once: the speech library
 cd apps/desktop && npm ci
+npx tauri build --bundles deb                # Linux package
 npx tauri build --bundles nsis               # Windows installer
-npx tauri dev                                # or run it from the source
 ```
 
-`tools/check.sh` runs every check that works on Linux. On Linux the app starts,
-and you can sign in and change settings, but it cannot control the desktop yet.
+`tools/check.sh` runs the unit tests and lints.
 
 | Document | What is in it |
 |---|---|
 | [context.md](context.md) | How the code is organised |
+| [docs/LINUX.md](docs/LINUX.md) | Install and test it on KDE |
 | [docs/WINDOWS.md](docs/WINDOWS.md) | How to test it on a real Windows PC |
 | [docs/EVALS.md](docs/EVALS.md) | The 40 test tasks, and how to measure a model |
 | [docs/VOICE.md](docs/VOICE.md) | Voice measurements |

@@ -43,7 +43,7 @@ cargo run --release -p updraft-eval -- --with plan --mode terra  --runs 3 --yes
 cargo run --release -p updraft-eval -- --with plan --mode routed --runs 3 --yes
 ```
 
-The browser is invisible, so you can go on working. `--screen windows` uses the
+The browser is invisible, so you can go on working. `--screen desktop` uses the
 real screen instead. `--task mail-open,shop-add` runs only these. The reports are
 in `target/eval`. Copy them here, with all failures.
 
