@@ -35,6 +35,7 @@ impl Host {
     }
 
     #[cfg(not(windows))]
+    #[cfg_attr(feature = "demo", allow(dead_code, reason = "the demo has its own desktop"))]
     pub fn new() -> Result<Self, String> {
         Err("Updraft can only control Windows so far. You can sign in and change settings here, \
              but it cannot run a task on this computer."

@@ -12,7 +12,7 @@ mkdir -m 700 "$work/run" "$work/home" "$work/data"
 echo '{"privacy_accepted": true, "model": {"kind": "specific", "slug": "gpt-6-luna"}}' >"$work/data/settings.json"
 cat >"$work/start.sh" <<START
 #!/bin/sh
-export HOME=$work/home UPDRAFT_DATA_DIR=$work/data UPDRAFT_LOG=info,updraft_desktop=debug
+export HOME=$work/home UPDRAFT_DATA_DIR=$work/data UPDRAFT_LOG=debug
 export UPDRAFT_DEMO_REQUEST="tell Asha that Friday works" WEBKIT_DISABLE_DMABUF_RENDERER=1 NO_COLOR=1
 timeout 14 $app >$work/app.log 2>&1
 START
@@ -25,6 +25,8 @@ env -u DISPLAY -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS \
 cat "$work/app.log"
 fail() { echo "SMOKE TEST FAILED: $1"; exit 1; }
 grep -q 'panicked' "$work/app.log" && fail "the app panicked"
+[ -s "$work/data/updraft.log" ] || fail "there is no log file"
+grep -qi 'asha\|friday' "$work/data/updraft.log" && fail "the log file holds text from the task"
 grep -q 'not allowed' "$work/app.log" && fail "a window called a command that it may not use"
 heights=$(grep -c 'the bar is' "$work/app.log" || true)
 [ "$heights" -ge 3 ] || fail "the bar did not draw the task (it changed its height $heights times)"

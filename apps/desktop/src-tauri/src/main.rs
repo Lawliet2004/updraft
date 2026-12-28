@@ -8,6 +8,7 @@ mod demo;
 mod history;
 mod host;
 mod links;
+mod log;
 mod marks;
 mod service;
 mod shell;
@@ -45,13 +46,7 @@ impl App {
 }
 
 fn main() -> ExitCode {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_env("UPDRAFT_LOG")
-                .unwrap_or_else(|_| "warn,updraft=info".into()),
-        )
-        .with_writer(std::io::stderr)
-        .init();
+    log::start(data_dir().as_deref());
 
     let app = tauri::Builder::default()
         // Must be first: a second start only opens the bar of the first one.
@@ -134,6 +129,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         if let Some(service) = weak.upgrade() {
             service.let_go();
         }
+        log::panicked(info);
         default_hook(info);
     }));
 
