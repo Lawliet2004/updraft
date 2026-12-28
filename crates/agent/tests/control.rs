@@ -241,3 +241,28 @@ async fn passwords_are_left_to_the_user() {
     r.agent.resume();
     r.end().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_spoken_no_holds_everything_until_the_correction_is_clear() {
+    let steps = vec![
+        act(1, json!([click("s1:1")]), appears("Send")),
+        act(2, json!([type_in("s2:2", &"long text ".repeat(60)), click("s2:3")]), none()),
+        finish(3),
+    ];
+    let mut r = rig(mail_app(), Replay::new(steps));
+    r.agent.submit("write a long mail");
+    r.until("typing", |k| matches!(k, EventKind::ActionStarted { id } if id.call == "call_2"))
+        .await;
+    r.agent.hold();
+    assert_eq!(r.agent.state(), State::Paused);
+    let sent = r.desktop.world().events.len();
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    assert_eq!(r.desktop.world().events.len(), sent, "nothing is sent while the user speaks");
+    r.agent.submit("only say hello");
+    r.state(State::Thinking).await;
+    r.end().await;
+    assert!(r.request(2).contains("only say hello"), "{}", r.request(2));
+    // Holding a finished task does nothing.
+    r.agent.hold();
+    assert_eq!(r.agent.state(), State::Finished);
+}

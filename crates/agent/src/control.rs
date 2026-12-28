@@ -189,6 +189,16 @@ impl Agent {
         }
     }
 
+    /// The user began to correct something. Nothing more happens until it is
+    /// clear what they want.
+    pub fn hold(&self) {
+        let mut live = self.shared.lock();
+        if live.machine.state().is_running() {
+            live.step.cancel();
+            let _ = self.shared.apply(&mut live, Trigger::Pause);
+        }
+    }
+
     /// Only ever called because the user asked for it.
     pub fn resume(&self) {
         let mut live = self.shared.lock();

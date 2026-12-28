@@ -118,7 +118,8 @@ fn is_app_name(s: &str) -> bool {
     const NOT_A_NAME: &[&str] = &[
         "the", "a", "an", "my", "this", "that", "it", "from", "in", "on", "and", "with", "to",
         "for", "of", "new", "last", "first", "next", "file", "folder", "link", "tab", "window",
-        "settings", "email", "mail",
+        "settings", "email", "mail", // Spoken corrections are for the model.
+        "no", "wait", "actually", "sorry", "mean", "never", "not",
     ];
     let words: Vec<_> = s.split_whitespace().collect();
     (1..=3).contains(&words.len())
