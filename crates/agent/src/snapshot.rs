@@ -111,7 +111,8 @@ impl Snapshot {
         // Reading order again, because neighbours explain each other.
         ranked.sort_unstable_by_key(|(_, i)| *i);
         let id = |i: usize| format!("{}:{}", self.id, i + 1);
-        if let Some(i) = self.tree.elements.iter().position(|e| e.focused) {
+        let focused = self.tree.focused().map(|e| &e.key);
+        if let Some(i) = self.tree.elements.iter().position(|e| Some(&e.key) == focused) {
             let _ = writeln!(out, "FOCUS {}", id(i));
         }
         let mut changed = Vec::new();

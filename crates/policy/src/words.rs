@@ -72,6 +72,9 @@ pub(crate) const DELETE: &[&str] = &[
     "erase",
     "discard",
     "empty trash",
+    "move to trash",
+    "empty wastebin",
+    "move to wastebin",
     "empty recycle bin",
     "clear history",
     "format",
@@ -102,6 +105,23 @@ pub(crate) const DELETE: &[&str] = &[
     "削除",
     "삭제",
     "حذف",
+];
+
+/// Unsaved work can get lost, and the agent itself ends with the session.
+pub(crate) const POWER: &[&str] = &[
+    "shut down",
+    "shutdown",
+    "power off",
+    "restart",
+    "restart now",
+    "reboot",
+    "log out",
+    "logout",
+    "sign out",
+    "suspend",
+    "sleep",
+    "hibernate",
+    "end session",
 ];
 
 pub(crate) const BUY: &[&str] = &[

@@ -209,6 +209,8 @@ impl Executor {
             Action::Scroll { direction, notches, .. } => {
                 let middle = at.screen.window.bounds.center();
                 send(InputEvent::Move(at.target.as_ref().map_or(middle, |t| t.point)))?;
+                // Chrome ignores the wheel until it knows that the pointer is there.
+                self.pause(permit, Duration::from_millis(40))?;
                 let (dx, dy) = match direction {
                     Direction::Up => (0, 1),
                     Direction::Down => (0, -1),
@@ -318,7 +320,7 @@ impl Executor {
         let mut other = None;
         let ok = self.wait_for(permit, Duration::from_millis(400), || {
             let Ok(now) = self.desktop.read_tree(READ_LIMIT) else { return false };
-            let focused = now.elements.iter().find(|e| e.focused);
+            let focused = now.focused();
             other = focused.filter(|e| e.key != wanted.key && e.role.is_editable()).cloned();
             focused.is_some_and(|e| e.key == wanted.key)
         })?;

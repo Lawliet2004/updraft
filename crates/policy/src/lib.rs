@@ -168,7 +168,7 @@ impl Policy {
     }
 
     fn type_text(&self, target: Option<&Element>, text: &str, screen: &UiTree) -> Verdict {
-        let focused = screen.elements.iter().find(|e| e.focused);
+        let focused = screen.focused();
         let field = target.or(focused);
         if let Some(e) = field
             && (e.password || words::has(&e.name, words::SECRET_FIELD))
@@ -196,10 +196,11 @@ impl Policy {
     }
 
     fn press(&self, chord: &Chord, screen: &UiTree) -> Verdict {
-        let focused = screen.elements.iter().find(|e| e.focused);
+        let focused = screen.focused();
         let has = |m: Key| chord.modifiers.contains(&m);
         let app = &screen.window.app;
         let in_text = focused.is_some_and(|e| e.role.is_editable());
+        let in_terminal = is_terminal(focused, screen);
         match chord.key {
             Key::Enter if has(Key::Ctrl) || has(Key::Meta) => {
                 confirm("This shortcut usually sends what was written.")
@@ -213,9 +214,10 @@ impl Policy {
             Key::Space if chord.modifiers.is_empty() && !in_text => {
                 focused.map_or(Verdict::Free, |e| click(Some(e), screen, AppRule::Allow))
             }
-            Key::Delete if has(Key::Shift) => {
-                confirm("This deletes without using the recycle bin.")
+            Key::Delete if has(Key::Ctrl) && has(Key::Alt) => {
+                confirm("On many computers this ends the session.")
             }
+            Key::Delete if has(Key::Shift) => confirm("This deletes for good, without the trash."),
             Key::Delete | Key::Backspace if !in_text => {
                 confirm("This key can delete the selected item.")
             }
@@ -223,10 +225,10 @@ impl Policy {
                 confirm("This shortcut deletes the selected file.")
             }
             Key::Char('s') if has(Key::Ctrl) => confirm("This saves over the open file."),
-            Key::Char('v') if apps::is_terminal(app) && has(Key::Ctrl) => {
+            Key::Char('v') if in_terminal && has(Key::Ctrl) => {
                 confirm("Pasting into a terminal can run a command.")
             }
-            Key::Insert if apps::is_terminal(app) && has(Key::Shift) => {
+            Key::Insert if in_terminal && has(Key::Shift) => {
                 confirm("Pasting into a terminal can run a command.")
             }
             Key::Char('l') if has(Key::Meta) => user_only("Only you can lock the computer."),
@@ -246,7 +248,8 @@ impl Policy {
     /// `typed` is text that was not on the screen yet when it was read.
     fn enter(&self, field: Option<&Element>, typed: Option<&str>, screen: &UiTree) -> Verdict {
         let app = &screen.window.app;
-        if apps::is_terminal(app) {
+        // The search box of the desktop also runs whatever is typed into it.
+        if is_terminal(field, screen) || apps::is_launcher(app) {
             return confirm("This runs a command.");
         }
         let Some(e) = field else { return confirm("It is not clear what Enter would do here.") };
@@ -291,14 +294,20 @@ impl Policy {
     }
 }
 
+/// Also the terminal panel of an editor or a file manager.
+fn is_terminal(field: Option<&Element>, screen: &UiTree) -> bool {
+    apps::is_terminal(&screen.window.app) || field.is_some_and(|e| e.role == Role::Terminal)
+}
+
 fn is_messaging(screen: &UiTree) -> bool {
     let host = screen.url.as_deref().and_then(host_of);
     apps::is_messaging(&screen.window.app) || host.is_some_and(|h| apps::is_messaging_site(&h))
 }
 
 /// Every risky word list, with what the button probably does.
-const RISKY: [(&[&str], &str); 6] = [
+const RISKY: [(&[&str], &str); 7] = [
     (words::DELETE, "deletes or removes something"),
+    (words::POWER, "ends your session or restarts something"),
     (words::BUY, "spends money"),
     (words::SEND, "sends or shares something"),
     (words::INSTALL, "installs or runs something"),

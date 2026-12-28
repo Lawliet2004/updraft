@@ -151,6 +151,50 @@ fn enter_depends_on_where_the_focus_is() {
 }
 
 #[test]
+fn a_terminal_inside_another_program_is_still_a_terminal() {
+    let shell = || Some(element(Role::Terminal, ""));
+    for app in ["kate", "dolphin", "konsole", "code"] {
+        for keys in ["enter", "ctrl+shift+v", "shift+insert"] {
+            assert_eq!(press_in(app, None, shell(), keys), Class::Confirm, "{app} {keys}");
+        }
+        let s = screen(app, None, shell());
+        let run = Intent::Type { target: None, text: "rm -r notes\n" };
+        assert_eq!(class(Policy::default().judge(&run, &s)), Class::Confirm, "{app}");
+    }
+    let text = || Some(element(Role::Document, "notes.txt"));
+    assert_eq!(press_in("kate", None, text(), "enter"), Class::Free);
+    assert_eq!(press_in("kate", None, text(), "ctrl+v"), Class::Free);
+    let search = || Some(element(Role::Edit, "Search"));
+    assert_eq!(press_in("krunner", None, search(), "enter"), Class::Confirm);
+}
+
+#[test]
+fn ending_the_session_needs_an_approval() {
+    for name in ["Shut Down", "Restart", "Log Out", "Move to Trash"] {
+        assert_eq!(click_on("plasmashell", Role::Button, name), Class::Confirm, "{name}");
+    }
+    let text = Some(element(Role::Document, "notes.txt"));
+    assert_eq!(press_in("kate", None, text, "ctrl+alt+delete"), Class::Confirm);
+}
+
+#[test]
+fn a_password_field_in_a_page_that_has_the_focus_too() {
+    let mut s = screen("firefox", None, Some(element(Role::Document, "Sign in")));
+    let secret = Element { focused: true, password: true, ..element(Role::Edit, "") };
+    s.elements.push(secret);
+    let typing = Intent::Type { target: None, text: "hello" };
+    assert_eq!(class(Policy::default().judge(&typing, &s)), Class::User);
+}
+
+#[test]
+fn password_prompts_of_the_desktop_are_never_touched() {
+    let rules = Policy::default();
+    for app in ["polkit-kde-authentication-agent-1", "ksecretd", "keepassxc", "pinentry-qt"] {
+        assert!(!rules.may_read(app, None), "{app}");
+    }
+}
+
+#[test]
 fn a_line_break_in_typed_text_counts_as_enter() {
     let e = element(Role::Edit, "Message");
     let s = screen("slack.exe", None, None);

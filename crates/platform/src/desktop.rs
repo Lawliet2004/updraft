@@ -13,8 +13,8 @@ pub enum PlatformError {
     /// A normal process cannot see into or control this window.
     #[error("{app} runs as administrator, so only you can use it")]
     Elevated { app: String },
-    /// The lock screen or a Windows permission prompt is showing.
-    #[error("Windows is showing a secure screen that only you can use")]
+    /// The lock screen or a permission prompt is showing.
+    #[error("the computer is showing a secure screen that only you can use")]
     SecureDesktop,
     #[error("no window is open in front")]
     NoWindow,
@@ -34,6 +34,8 @@ pub enum Role {
     ComboBox,
     Edit,
     Document,
+    /// Text typed here can run as a command, also in a panel of an editor.
+    Terminal,
     Link,
     ListItem,
     MenuItem,
@@ -56,7 +58,7 @@ impl Role {
     }
 
     pub const fn is_editable(self) -> bool {
-        matches!(self, Self::Edit | Self::Document | Self::ComboBox)
+        matches!(self, Self::Edit | Self::Document | Self::Terminal | Self::ComboBox)
     }
 
     pub const fn label(self) -> &'static str {
@@ -66,6 +68,7 @@ impl Role {
             Self::ComboBox => "combobox",
             Self::Edit => "edit",
             Self::Document => "document",
+            Self::Terminal => "terminal",
             Self::Link => "link",
             Self::ListItem => "listitem",
             Self::MenuItem => "menuitem",
@@ -118,6 +121,19 @@ pub struct UiTree {
     pub url: Option<String>,
     /// The time limit cut the read short, so elements may be missing.
     pub partial: bool,
+}
+
+impl UiTree {
+    /// The element that gets the keys. A page can have the focus together with
+    /// one of its fields, and then the field is meant.
+    pub fn focused(&self) -> Option<&Element> {
+        let mut all = self.elements.iter().filter(|e| e.focused);
+        let first = all.next()?;
+        if first.role != Role::Document {
+            return Some(first);
+        }
+        Some(all.find(|e| e.role != Role::Document).unwrap_or(first))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
