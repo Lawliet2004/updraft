@@ -91,6 +91,9 @@ mod linux {
         sleep(300);
 
         println!("false alarms: {}", own_input(&agent, &gate, page, &heard));
+        if only.as_ref().is_some_and(|o| o == "false alarms") {
+            return;
+        }
         for (name, act) in [
             ("stop key", stop_key as fn(&Linux, Rect, u32) -> Instant),
             ("mouse moved", mouse),
@@ -158,23 +161,33 @@ mod linux {
 
     /// What the agent does itself must never count as the user.
     fn own_input(agent: &Linux, gate: &InputGate, page: Rect, heard: &Heard) -> usize {
-        let permit = gate.open();
+        let mut permit = gate.open();
         for i in 0..40 {
+            if !gate.allows(permit) {
+                // After a false alarm, go on counting.
+                sleep(200);
+                permit = gate.open();
+            }
             let at = Point::new(page.x + 40 + i * 13 % 500, page.y + 40 + i * 7 % 300);
             let events = [
                 InputEvent::Move(at),
                 InputEvent::Press(Button::Left),
                 InputEvent::Release(Button::Left),
             ];
-            gate.send_all(permit, &events).unwrap();
+            let _ = gate.send_all(permit, &events);
             sleep(u64::from(i.unsigned_abs() % 4) * 15);
             for c in "Hello wörld ".chars() {
-                gate.send(permit, &InputEvent::Char(c)).unwrap();
+                let _ = gate.send(permit, &InputEvent::Char(c));
             }
-            gate.send(permit, &InputEvent::Scroll { dx: 0, dy: -1 }).unwrap();
+            let _ = gate.send(permit, &InputEvent::Scroll { dx: 0, dy: -1 });
+            sleep(u64::from(i.unsigned_abs() % 5) * 12);
+            let all = [Key::Ctrl, Key::Char('a')];
+            let down = all.map(InputEvent::KeyDown);
+            let up = [all[1], all[0]].map(InputEvent::KeyUp);
+            let _ = gate.send_all(permit, &[down, up].concat());
             let esc = [InputEvent::KeyDown(Key::Escape), InputEvent::KeyUp(Key::Escape)];
             if i % 8 == 0 {
-                gate.send_all(permit, &esc).unwrap();
+                let _ = gate.send_all(permit, &esc);
             }
             sleep(20);
         }

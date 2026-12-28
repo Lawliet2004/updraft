@@ -29,6 +29,10 @@ const DOUBLE_ESC: Duration = Duration::from_millis(1000);
 /// Two reports about the same movement arrive this close to each other.
 const SAME_MOVE: Duration = Duration::from_millis(12);
 
+/// A person who presses a key or a button lets go of it in this time, and that
+/// is reported too. The agent sends nothing while it waits for this.
+const LET_GO: Duration = Duration::from_millis(150);
+
 /// Watches until it is dropped.
 pub struct InputWatcher {
     linux: Linux,
@@ -108,8 +112,11 @@ async fn watch(
     let mut last_move = start;
     // An input that may turn out to be a small bump of the mouse.
     let mut unclear: Option<Instant> = None;
+    // An input that may be our own, seen late by a busy computer.
+    let mut doubt: Option<Instant> = None;
     loop {
         let decide = unclear.map_or(start, |t| t + SAME_MOVE);
+        let give_up = doubt.map_or(start, |t| t + LET_GO);
         let kind = tokio::select! {
             moved = moves.recv() => match moved {
                 Ok((p, at)) => {
@@ -124,23 +131,34 @@ async fn watch(
                 let at = match sign {
                     Some(idle::Sign::Input(at)) => at,
                     Some(idle::Sign::Modifier) => {
+                        tracing::debug!("the user holds Ctrl, Alt or Meta");
                         on_signal(Signal::TookOver);
                         continue;
                     }
                     None => return,
                 };
-                tracing::trace!(quiet = ?sent.quiet_for(), "input");
+                let quiet = sent.quiet_for();
+                tracing::trace!(?quiet, sure_after = ?sent.sure_after(), "input");
                 if !sent.explains_input() {
-                    unclear = Some(at);
+                    if quiet > sent.sure_after() {
+                        unclear = Some(at);
+                    } else {
+                        doubt.get_or_insert(at);
+                    }
                     sent.set_unclear(true);
                 }
+                continue;
+            }
+            () = tokio::time::sleep_until(give_up.into()), if doubt.is_some() => {
+                doubt = None;
+                sent.set_unclear(unclear.is_some());
                 continue;
             }
             () = tokio::time::sleep_until(decide.into()), if unclear.is_some() => {
                 let at = unclear.take().unwrap_or(start);
                 if last_move + SAME_MOVE >= at {
                     // Only a movement, which has its own rule.
-                    sent.set_unclear(false);
+                    sent.set_unclear(doubt.is_some());
                     continue;
                 }
                 RawKind::MouseAction
@@ -149,9 +167,11 @@ async fn watch(
         let ours = matches!(kind, RawKind::MouseMove(p) if sent.was_at(p));
         let at_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
         if let Some(signal) = detector.push(RawInput { kind, at_ms, ours }) {
+            let quiet = sent.quiet_for();
+            tracing::debug!(?signal, ?kind, ?quiet, "the user did something");
             on_signal(signal);
         }
-        if unclear.is_none() {
+        if unclear.is_none() && doubt.is_none() {
             // The gate closes on another thread. Whatever is about to be sent
             // still waits a moment for that.
             tokio::time::sleep(Duration::from_millis(3)).await;
@@ -215,6 +235,7 @@ impl Esc {
             *last = (!twice).then(Instant::now);
             twice
         };
+        tracing::debug!(twice, "Esc was pressed");
         (self.on_signal)(if twice { Signal::StopEscTwice } else { Signal::TookOver });
         if !twice {
             std::thread::spawn(move || {

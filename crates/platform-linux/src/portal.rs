@@ -35,10 +35,13 @@ const DIALOG: Duration = Duration::from_secs(180);
 /// That still makes about 65 characters a second.
 const LETTERS: u32 = 3;
 const LISTEN: Duration = Duration::from_millis(45);
-/// A busy computer reports our own input at most this late.
-const LATE: Duration = Duration::from_millis(100);
-/// Normally the report is here almost at once.
+/// A busy computer reports our own input at most this late. Normally it takes
+/// less than a millisecond.
+const LATE: Duration = Duration::from_millis(600);
+/// Input is reported again after this long without any. See `idle.rs`.
 const DELAY: Duration = Duration::from_millis(5);
+/// The watcher finds out in this time whether the user did something.
+const DOUBT: Duration = Duration::from_millis(250);
 /// Somebody who holds Ctrl this long without a take-over has a stuck key.
 const PATIENCE: Duration = Duration::from_secs(1);
 
@@ -81,16 +84,20 @@ pub(crate) struct Sent {
     /// Somebody did something, and the watcher still finds out who.
     unclear: AtomicBool,
     modifiers: Mutex<Modifiers>,
-    /// Something was sent after a silence, which will be reported once.
-    expected: Mutex<Option<Instant>>,
+    /// When something was sent after a silence. Each will be reported once.
+    expected: Mutex<VecDeque<Instant>>,
+    /// How long the last few of these reports took.
+    delays: Mutex<VecDeque<Duration>>,
 }
 
 #[derive(Default)]
 struct Modifiers {
+    /// What KWin said last.
+    down: Vec<Key>,
     /// Held by the user.
     user: Vec<Key>,
-    /// Pressed or released by the agent, and when.
-    ours: Vec<(Key, Instant)>,
+    /// Pressed (or released) by the agent and not reported yet, and when.
+    ours: Vec<(Key, bool, Instant)>,
 }
 
 /// Runs before anything is sent.
@@ -100,6 +107,19 @@ pub(crate) trait Guard: Send + Sync {
 }
 
 impl Sent {
+    fn new() -> Self {
+        Self {
+            start: Instant::now(),
+            until: AtomicU64::new(0),
+            pointer: Mutex::default(),
+            burst: AtomicU32::new(0),
+            unclear: AtomicBool::new(false),
+            modifiers: Mutex::default(),
+            expected: Mutex::default(),
+            delays: Mutex::default(),
+        }
+    }
+
     fn now(&self) -> u64 {
         u64::try_from(self.start.elapsed().as_millis()).unwrap_or(u64::MAX - 1)
     }
@@ -112,34 +132,75 @@ impl Sent {
         }
     }
 
+    /// Called right before each input. `last` is when the one before was sent.
+    fn note(&self, last: Option<Instant>) {
+        let silence = last.map_or_else(|| self.quiet_for(), |t| t.elapsed());
+        if silence >= DELAY {
+            lock(&self.expected).push_back(Instant::now());
+        }
+    }
+
     /// Whether a report of some input is about our own. Each input of ours that
     /// follows a silence explains one report, however late that comes.
     pub fn explains_input(&self) -> bool {
-        let expected = lock(&self.expected).take();
-        expected.is_some_and(|t| t.elapsed() < LATE) || self.quiet_for() <= DELAY
+        let mut expected = lock(&self.expected);
+        expected.retain(|t| t.elapsed() < LATE);
+        let Some(at) = expected.pop_front() else { return self.quiet_for() <= DELAY };
+        let mut delays = lock(&self.delays);
+        delays.push_back(at.elapsed());
+        if delays.len() > 12 {
+            delays.pop_front();
+        }
+        true
     }
 
-    /// Notes a change of Ctrl, Alt or Meta. Tells whether the user pressed it.
+    /// After this much silence a report cannot be about our own input. On a busy
+    /// computer it can come late.
+    pub fn sure_after(&self) -> Duration {
+        let slowest = lock(&self.delays).iter().max().copied().unwrap_or_default();
+        (DELAY + slowest * 3).min(LISTEN - DELAY)
+    }
+
+    /// Notes whether Ctrl, Alt or Meta is down. Tells whether the user pressed it.
     pub fn user_modifier(&self, key: Key, down: bool) -> bool {
         let mut m = lock(&self.modifiers);
+        // KWin tells about all of them whenever one changes.
+        if m.down.contains(&key) == down {
+            return false;
+        }
+        m.down.retain(|k| *k != key);
+        if down {
+            m.down.push(key);
+        }
+        m.ours.retain(|(_, _, at)| at.elapsed() < LATE);
+        // Reports arrive in order, so one that we expect takes the older ones,
+        // which KWin did not report because nothing changed, with it.
+        if let Some(i) = m.ours.iter().position(|(k, d, _)| (*k, *d) == (key, down)) {
+            let mut place = 0;
+            m.ours.retain(|(k, _, _)| {
+                place += 1;
+                *k != key || place > i + 1
+            });
+            return false;
+        }
         m.user.retain(|k| *k != key);
-        let ours = m.ours.iter().any(|(k, at)| *k == key && at.elapsed() < LATE);
-        let user = down && !ours;
-        if user {
+        if down {
             m.user.push(key);
         }
-        user
+        down
     }
 
-    /// Called before and after sending, because the report can come in between.
+    /// Called before sending, because the report can come in between.
     fn note_modifiers(&self, events: &[InputEvent]) {
         let mut m = lock(&self.modifiers);
-        m.ours.retain(|(_, at)| at.elapsed() < LATE);
         for event in events {
-            if let InputEvent::KeyDown(k) | InputEvent::KeyUp(k) = event
-                && k.is_modifier()
-            {
-                m.ours.push((*k, Instant::now()));
+            let (key, down) = match event {
+                InputEvent::KeyDown(k) => (*k, true),
+                InputEvent::KeyUp(k) => (*k, false),
+                _ => continue,
+            };
+            if key.is_modifier() {
+                m.ours.push((key, down, Instant::now()));
             }
         }
     }
@@ -184,15 +245,7 @@ impl Portal {
         Self {
             session: Arc::default(),
             token: dir.join("desktop-permission"),
-            sent: Arc::new(Sent {
-                start: Instant::now(),
-                until: AtomicU64::new(0),
-                pointer: Mutex::default(),
-                burst: AtomicU32::new(0),
-                unclear: AtomicBool::new(false),
-                modifiers: Mutex::default(),
-                expected: Mutex::default(),
-            }),
+            sent: Arc::new(Sent::new()),
             ended: Arc::default(),
             guard: Mutex::default(),
         }
@@ -311,20 +364,23 @@ impl Portal {
             add(&mut calls, &streams, notch, event)?;
         }
         let connection = bus.session.clone();
-        if self.sent.quiet_for() >= DELAY {
-            *lock(&self.sent.expected) = Some(Instant::now());
-        }
+        self.sent.note(None);
         self.sent.until.store(u64::MAX, Relaxed);
         self.sent.note_modifiers(events);
+        let sent = self.sent.clone();
         let result = bus.wait(CALL, async move {
             // One after the other. The portal may work on several calls at once,
             // and then a key could be released before it is pressed.
+            let mut last = None;
             for call in calls {
+                if last.is_some() {
+                    sent.note(last);
+                }
                 call.send(&connection, &path).await?;
+                last = Some(Instant::now());
             }
             Ok::<(), zbus::Error>(())
         });
-        self.sent.note_modifiers(events);
         self.sent.until.store(self.sent.now(), Relaxed);
         result?.map_err(os)
     }
@@ -335,7 +391,7 @@ impl Portal {
         // The answer takes a few milliseconds. It may close the gate.
         let start = Instant::now();
         while open()
-            && ((self.sent.unclear.load(Relaxed) && start.elapsed() < LISTEN)
+            && ((self.sent.unclear.load(Relaxed) && start.elapsed() < DOUBT)
                 || (self.sent.user_holds_modifier() && start.elapsed() < PATIENCE))
         {
             std::thread::sleep(Duration::from_millis(1));
@@ -546,6 +602,41 @@ async fn wait_for_end(connection: &Connection, session: &OwnedObjectPath) -> zbu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn late_reports_are_ours_only_as_often_as_we_sent_something() {
+        let sent = Sent::new();
+        let pause = |ms| std::thread::sleep(Duration::from_millis(ms));
+        pause(10);
+        assert!(!sent.explains_input(), "nothing was sent yet");
+        assert_eq!(sent.sure_after(), DELAY);
+        sent.note(None);
+        sent.note(Some(Instant::now()));
+        pause(20);
+        assert!(sent.explains_input(), "late, but expected");
+        assert!(!sent.explains_input(), "the second one followed without a silence");
+        assert!(sent.sure_after() > Duration::from_millis(38), "the computer is busy");
+        assert!(sent.sure_after() < LISTEN, "there is always time to hear the user");
+    }
+
+    #[test]
+    fn the_users_ctrl_is_told_apart_from_ours() {
+        let sent = Sent::new();
+        let ctrl = [InputEvent::KeyDown(Key::Ctrl), InputEvent::KeyUp(Key::Ctrl)];
+        sent.note_modifiers(&ctrl);
+        assert!(!sent.user_modifier(Key::Ctrl, true));
+        assert!(!sent.user_modifier(Key::Ctrl, true), "said again because of another key");
+        assert!(!sent.user_modifier(Key::Ctrl, false));
+        assert!(sent.user_modifier(Key::Ctrl, true), "right after ours, and still noticed");
+        assert!(sent.user_holds_modifier());
+        assert!(!sent.user_modifier(Key::Ctrl, false));
+        assert!(!sent.user_holds_modifier());
+        // The user holds it while we press and release it: nothing changes.
+        assert!(sent.user_modifier(Key::Ctrl, true));
+        sent.note_modifiers(&ctrl);
+        assert!(!sent.user_modifier(Key::Ctrl, false));
+        assert!(sent.user_modifier(Key::Alt, true));
+    }
 
     #[test]
     fn a_step_of_the_wheel_depends_on_the_version() {
