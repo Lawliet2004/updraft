@@ -175,6 +175,18 @@ pub trait InputSink: Send + Sync {
     /// Runs before `send_all`, while the user can still stop it. A system that
     /// has to listen for the user in between waits here, until `open` is false.
     fn wait_turn(&self, _events: &[InputEvent], _open: &dyn Fn() -> bool) {}
+
+    /// Makes Ctrl+V paste this text, if the program in front cannot take it as
+    /// keys. `None` means that it can.
+    fn lend_clipboard(&self, _text: &str) -> Result<Option<Box<dyn Clip>>, PlatformError> {
+        Ok(None)
+    }
+}
+
+/// Text in the clipboard. What the user had copied is back once this is dropped.
+pub trait Clip {
+    /// Waits until a program has fetched the text. False if none did.
+    fn taken(&self) -> bool;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

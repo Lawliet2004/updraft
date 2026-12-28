@@ -7,6 +7,7 @@
 
 mod bus;
 mod cast;
+mod clipboard;
 mod idle;
 mod keys;
 mod kwin;
@@ -24,8 +25,8 @@ use std::{
 
 use updraft_core::{Point, Rect};
 use updraft_platform::{
-    Capture, CaptureArea, Chord, Desktop, Frame, InputEvent, InputSink, PlatformError, Signal,
-    UiTree, WindowInfo,
+    Capture, CaptureArea, Chord, Clip, Desktop, Frame, InputEvent, InputSink, PlatformError,
+    Signal, UiTree, WindowInfo,
 };
 
 pub use shortcuts::{Press, Shortcuts};
@@ -132,6 +133,14 @@ impl InputSink for Linux {
 
     fn wait_turn(&self, events: &[InputEvent], open: &dyn Fn() -> bool) {
         self.0.portal.leave_a_gap(events, open);
+    }
+
+    fn lend_clipboard(&self, text: &str) -> Result<Option<Box<dyn Clip>>, PlatformError> {
+        let front = self.0.kwin.active().ok_or(PlatformError::NoWindow)?;
+        if !clipboard::needs_paste(front.pid) {
+            return Ok(None);
+        }
+        Ok(Some(Box::new(clipboard::Loan::new(text)?)))
     }
 }
 

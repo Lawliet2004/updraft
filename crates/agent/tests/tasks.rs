@@ -7,7 +7,7 @@ use std::time::Duration;
 use common::*;
 use serde_json::json;
 use updraft_core::{EventKind, Outcome, Rect, State, Status, config::AppRule};
-use updraft_platform::Role;
+use updraft_platform::{InputEvent, Role};
 use updraft_platform_fake::{FakeDesktop, FakeWindow, Widget};
 use updraft_policy::Policy;
 use updraft_providers::Replay;
@@ -53,6 +53,25 @@ async fn writes_a_mail_step_by_step() {
     assert_eq!(labels[0].0, "Click \"New mail\"");
     assert_eq!(labels[2], ("Type \"Hi 🙂\" in \"Message\"", "Type 4 characters in \"Message\""));
     assert!(r.request(1).contains("EXPECT held") && r.request(1).contains("SNAPSHOT s2"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pastes_letters_that_cannot_be_typed_and_gives_the_clipboard_back() {
+    let text = "Hello\nनमस्ते, López\nBye";
+    let actions = json!([type_in("s1:2", "plain"), type_in("s1:2", text)]);
+    let mut r = rig(mail_app(), Replay::new(vec![act(1, actions, none()), finish(2)]));
+    {
+        let mut world = r.desktop.world();
+        (world.needs_paste, world.clipboard) = (true, "copied by the user".into());
+    }
+    r.agent.submit("write hello in the search box in three languages");
+    assert_eq!(r.end().await.0, Status::Done);
+    let mut world = r.desktop.world();
+    assert_eq!(world.value("search"), "plainHelloनमस्ते, LópezBye", "Enter adds nothing here");
+    assert_eq!(world.clipboard, "copied by the user");
+    let typed = |e: &&InputEvent| matches!(e, InputEvent::Char(_));
+    assert_eq!(world.events.iter().filter(typed).count(), "plainHelloBye".len());
+    assert!(!world.anything_held());
 }
 
 #[tokio::test(flavor = "multi_thread")]

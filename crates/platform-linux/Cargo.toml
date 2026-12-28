@@ -9,6 +9,7 @@ license.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 futures-util.workspace = true
 pipewire = "0.10.1"
+rustix = { version = "1.1.7", features = ["event", "pipe"] }
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true

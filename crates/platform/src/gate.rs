@@ -9,7 +9,7 @@ use std::{
     },
 };
 
-use crate::{Button, InputEvent, InputSink, Key, PlatformError};
+use crate::{Button, Clip, InputEvent, InputSink, Key, PlatformError};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum GateClosed {
@@ -102,6 +102,11 @@ impl InputGate {
             }
         }
         Ok(())
+    }
+
+    /// See [`InputSink::lend_clipboard`]. Sends nothing by itself.
+    pub fn lend_clipboard(&self, text: &str) -> Result<Option<Box<dyn Clip>>, PlatformError> {
+        self.sink.lend_clipboard(text)
     }
 
     /// Called from the hook thread, so it does as little as possible: it waits

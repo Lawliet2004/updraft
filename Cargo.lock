@@ -5688,6 +5688,7 @@ dependencies = [
  "updraft-auth",
  "updraft-core",
  "updraft-platform",
+ "updraft-platform-linux",
  "updraft-platform-windows",
  "updraft-policy",
  "updraft-providers",
@@ -5716,6 +5717,7 @@ version = "0.1.0"
 dependencies = [
  "futures-util",
  "pipewire",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",

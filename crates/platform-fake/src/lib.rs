@@ -9,8 +9,8 @@ use std::{
 
 use updraft_core::{Point, Rect};
 use updraft_platform::{
-    Capture, CaptureArea, Desktop, Element, Frame, InputEvent, InputSink, Key, PlatformError, Role,
-    UiTree, WindowInfo,
+    Capture, CaptureArea, Clip, Desktop, Element, Frame, InputEvent, InputSink, Key, PlatformError,
+    Role, UiTree, WindowInfo,
 };
 
 /// What a click on an element, or Enter inside it, does to the desktop.
@@ -100,6 +100,10 @@ pub struct World {
     /// Apps that `open_app` can find.
     pub installed: Vec<FakeWindow>,
     pub secure_desktop: bool,
+    /// Letters outside of ASCII only arrive with Ctrl+V.
+    pub needs_paste: bool,
+    /// What the user copied, or for a moment what the agent types.
+    pub clipboard: String,
     pointer: Option<Point>,
     held: Vec<Key>,
     pressed_at: Option<Point>,
@@ -165,6 +169,7 @@ impl World {
                 self.key(*key);
             }
             InputEvent::KeyUp(key) => self.held.retain(|k| k != key),
+            InputEvent::Char(c) if self.needs_paste && !c.is_ascii() => {}
             InputEvent::Char(c) => self.edit(|v| v.push(*c)),
         }
     }
@@ -203,6 +208,10 @@ impl World {
             }
             // Selecting all then typing replaces the text. Good enough here.
             Key::Char('a') if ctrl => self.edit(String::clear),
+            Key::Char('v') if ctrl => {
+                let text = self.clipboard.clone();
+                self.edit(|v| v.push_str(&text));
+            }
             _ => {}
         }
     }
@@ -242,6 +251,35 @@ impl InputSink for FakeDesktop {
     fn send(&self, event: &InputEvent) -> Result<(), PlatformError> {
         self.world().apply(event);
         Ok(())
+    }
+
+    fn lend_clipboard(&self, text: &str) -> Result<Option<Box<dyn Clip>>, PlatformError> {
+        let mut world = self.world();
+        if !world.needs_paste {
+            return Ok(None);
+        }
+        let old = std::mem::replace(&mut world.clipboard, text.into());
+        Ok(Some(Box::new(Lent { desktop: self.clone(), old })))
+    }
+}
+
+struct Lent {
+    desktop: FakeDesktop,
+    old: String,
+}
+
+impl Clip for Lent {
+    /// False if nothing that can be edited has the focus.
+    fn taken(&self) -> bool {
+        let mut world = self.desktop.world();
+        let front = world.front().and_then(|w| w.widgets.iter().find(|w| w.element.focused));
+        front.is_some_and(|w| w.element.role.is_editable())
+    }
+}
+
+impl Drop for Lent {
+    fn drop(&mut self) {
+        self.desktop.world().clipboard = std::mem::take(&mut self.old);
     }
 }
 

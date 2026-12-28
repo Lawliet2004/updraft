@@ -192,12 +192,12 @@ impl Executor {
                 if text.is_empty() && *replace {
                     return self.chord(permit, &Chord { modifiers: vec![], key: Key::Backspace });
                 }
-                for c in text.replace("\r\n", "\n").chars() {
-                    match c {
-                        '\n' | '\r' => {
-                            self.chord(permit, &Chord { modifiers: vec![], key: Key::Enter })?;
-                        }
-                        c => send(InputEvent::Char(c))?,
+                for (i, line) in text.replace("\r\n", "\n").split(['\n', '\r']).enumerate() {
+                    if i > 0 {
+                        self.chord(permit, &Chord { modifiers: vec![], key: Key::Enter })?;
+                    }
+                    if !self.paste(permit, line)? {
+                        line.chars().try_for_each(|c| send(InputEvent::Char(c)))?;
                     }
                 }
                 Ok(())
@@ -307,6 +307,20 @@ impl Executor {
             .chain(up.map(|k| InputEvent::KeyUp(*k)))
             .collect();
         Ok(self.gate.send_all(permit, &events)?)
+    }
+
+    /// For letters that the program cannot take as keys. Returns false if it can.
+    fn paste(&self, permit: Permit, text: &str) -> Result<bool, ExecError> {
+        self.allowed(permit)?;
+        if text.is_ascii() {
+            return Ok(false);
+        }
+        let Some(clip) = self.gate.lend_clipboard(text)? else { return Ok(false) };
+        self.chord(permit, &Chord { modifiers: vec![Key::Ctrl], key: Key::Char('v') })?;
+        if clip.taken() {
+            return Ok(true);
+        }
+        Err(ExecError::Invalid("the program did not take the text".into()))
     }
 
     /// Clicks into a field and makes sure that it, and not another one, has the

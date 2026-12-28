@@ -101,6 +101,19 @@ fn main() {
                 let up = keys.iter().rev().map(|k| InputEvent::KeyUp(*k));
                 println!("{:?}", desk.send_all(&down.chain(up).collect::<Vec<_>>()));
             }
+            // With the clipboard, if the program in front needs that.
+            "paste" => {
+                let clip = desk.lend_clipboard(rest.next().unwrap()).unwrap();
+                println!("needed: {}", clip.is_some());
+                let v = [
+                    InputEvent::KeyDown(updraft_platform::Key::Ctrl),
+                    InputEvent::KeyDown(updraft_platform::Key::Char('v')),
+                    InputEvent::KeyUp(updraft_platform::Key::Char('v')),
+                    InputEvent::KeyUp(updraft_platform::Key::Ctrl),
+                ];
+                desk.send_all(&v).unwrap();
+                println!("taken: {:?}", clip.map(|c| c.taken()));
+            }
             "type" => {
                 let keys: Vec<_> = rest.next().unwrap().chars().map(InputEvent::Char).collect();
                 println!("{:?}", desk.send_all(&keys));
