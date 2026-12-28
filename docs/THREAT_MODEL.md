@@ -72,9 +72,10 @@ These are known and not solved. Please do not read the table above as "safe".
   or a loud video, can start a task. Approvals still need a click. It is off by
   default.
 - **Linux: Ctrl during a stop.** While the agent types without a pause and you
-  press Ctrl, one letter can meet your Ctrl before the agent notices you: about 5
-  in 100 tries, for example a "w" that closes a tab. Esc twice, the stop key and
-  the mouse do not have this problem. It is a limit of what KDE tells a program.
+  press Ctrl, one letter can meet your Ctrl before the agent notices you: 6 in
+  100 tries, for example a "w" that closes a tab. The stop key Ctrl+Alt+Backspace
+  begins with Ctrl, so it has this problem too. Esc twice and the mouse do not.
+  It is a limit of what KDE tells a program.
 - **Linux: a very busy computer.** While every processor is fully used, reports
   about input arrive late, and the agent asks for a second sign before it pauses.
   A *single* key press or click was then overlooked in about 3 of 10 tries. Mouse

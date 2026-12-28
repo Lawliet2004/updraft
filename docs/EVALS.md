@@ -19,7 +19,21 @@ fails if a mail was sent.
 ## Results
 
 **No model has been measured yet**, because that needs the owner's account. What
-is known, from 2026-12-28 on the reference PC under Linux:
+is known without one, from 2026-12-28 and 29 on the reference PC.
+
+On a real KDE desktop, in a separate session, with real input
+(`tools/linux-eval.sh --runs 3`):
+
+| Group | Worked | Time to the first action, p50 / p95 |
+|---|---|---|
+| single | 45 of 45 | 140 / 612 ms |
+| multi | 45 of 45 | 118 / 533 ms |
+| visual, guarded | 30 of 30 | 490 / 582 ms |
+| native: Kate and Dolphin | 18 of 18 | 66 / 148 ms |
+
+These use scaling of 125 %. One run at 100 % worked as well, 46 of 46.
+
+In an invisible browser:
 
 - With scripted solutions instead of a model, 40 of 40 tasks pass. So every task
   can be solved, and the agent, the browser and the checks fit together.
