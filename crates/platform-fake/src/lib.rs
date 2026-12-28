@@ -270,6 +270,10 @@ impl Desktop for FakeDesktop {
         self.world().windows.last().map(|w| w.info.clone()).ok_or(PlatformError::NoWindow)
     }
 
+    fn visible_windows(&self) -> Result<Vec<WindowInfo>, PlatformError> {
+        Ok(self.world().windows.iter().rev().map(|w| w.info.clone()).collect())
+    }
+
     fn window_at(&self, point: Point) -> Result<WindowInfo, PlatformError> {
         self.world()
             .windows

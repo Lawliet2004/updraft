@@ -1,22 +1,27 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/auth", "crates/providers", "crates/testkit", "tools/probe"]
+members = ["crates/core", "crates/platform", "crates/platform-fake", "crates/auth", "crates/providers", "crates/policy", "crates/agent", "crates/testkit", "tools/probe"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.95"
+rust-version = "1.99"
 license = "Apache-2.0"
 
 [workspace.dependencies]
 updraft-core = { path = "crates/core" }
+updraft-platform = { path = "crates/platform" }
+updraft-platform-fake = { path = "crates/platform-fake" }
 updraft-auth = { path = "crates/auth" }
+updraft-policy = { path = "crates/policy" }
+updraft-agent = { path = "crates/agent" }
 updraft-testkit = { path = "crates/testkit" }
 updraft-providers = { path = "crates/providers" }
 async-trait = "0.1.95"
 base64 = "0.23.1"
 clap = { version = "4.6.10", features = ["derive"] }
 futures-util = "0.3"
+image = { version = "0.25.10", default-features = false, features = ["jpeg"] }
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["rust_crypto"] }
 rand = "0.10.5"
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "form", "stream", "http2", "charset", "system-proxy"] }

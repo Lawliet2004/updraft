@@ -16,25 +16,93 @@ pub struct Event {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum EventKind {
-    StateChanged { from: State, to: State },
-    TranscriptPartial { text: String },
-    TranscriptFinal { text: String },
-    SnapshotTaken { id: SnapshotId, elements: u32, image: bool, ms: u32 },
-    ModelRequest { model: String, tier: u8, billing: BillingPath, image: bool },
-    ModelFirstToken { ms: u32 },
-    ModelUsage { model: String, input: u64, cached: u64, output: u64 },
-    Say { text: String },
-    ActionPlanned { id: ActionId, label: String, target: Option<Rect> },
-    ActionStarted { id: ActionId },
-    ActionEnded { id: ActionId, outcome: Outcome, ms: u32 },
-    ApprovalAsked { request: ApprovalRequest },
-    ApprovalAnswered { id: ApprovalId, decision: Decision },
-    QuestionAsked { question: String, options: Vec<String> },
-    Escalated { reason: String },
+    StateChanged {
+        from: State,
+        to: State,
+    },
+    TranscriptPartial {
+        text: String,
+    },
+    TranscriptFinal {
+        text: String,
+    },
+    SnapshotTaken {
+        id: SnapshotId,
+        elements: u32,
+        image: bool,
+        ms: u32,
+    },
+    ModelRequest {
+        model: String,
+        tier: u8,
+        billing: BillingPath,
+        image: bool,
+    },
+    ModelFirstToken {
+        ms: u32,
+    },
+    ModelUsage {
+        model: String,
+        input: u64,
+        cached: u64,
+        output: u64,
+    },
+    Say {
+        text: String,
+    },
+    ActionPlanned {
+        id: ActionId,
+        /// Made by the app from the real action.
+        label: String,
+        /// The same, without typed text. The only version that may be stored.
+        private_label: String,
+        target: Option<Rect>,
+    },
+    ActionStarted {
+        id: ActionId,
+    },
+    ActionEnded {
+        id: ActionId,
+        outcome: Outcome,
+        ms: u32,
+    },
+    /// The app looked at the screen after a batch. `passed` is `None` when there
+    /// was nothing it could check.
+    Checked {
+        actions: Vec<ActionId>,
+        passed: Option<bool>,
+        expected: String,
+    },
+    WaitingForApp {
+        app: String,
+    },
+    ApprovalAsked {
+        request: ApprovalRequest,
+    },
+    ApprovalAnswered {
+        id: ApprovalId,
+        decision: Decision,
+    },
+    QuestionAsked {
+        question: String,
+        options: Vec<String>,
+    },
+    Escalated {
+        reason: String,
+    },
     UserTookOver,
-    Stopped { by: StopSource, ms_to_halt: u32 },
-    Notice { text: String },
-    TaskEnded { status: Status, summary: String, evidence: String },
+    Stopped {
+        by: StopSource,
+        ms_to_halt: u32,
+    },
+    Notice {
+        text: String,
+    },
+    TaskEnded {
+        status: Status,
+        summary: String,
+        evidence: String,
+    },
 }
 
 impl EventKind {

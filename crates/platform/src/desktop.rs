@@ -185,6 +185,9 @@ pub trait Desktop: Send + Sync {
 
     fn active_window(&self) -> Result<WindowInfo, PlatformError>;
 
+    /// Every visible window, front first. Used to black out private ones.
+    fn visible_windows(&self) -> Result<Vec<WindowInfo>, PlatformError>;
+
     /// The top window at a point, for refusing clicks on our own windows.
     fn window_at(&self, point: Point) -> Result<WindowInfo, PlatformError>;
 

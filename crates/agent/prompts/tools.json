@@ -1,0 +1,504 @@
+[
+ {
+  "type": "function",
+  "name": "act",
+  "description": "Perform one or more UI actions in order. Batch only actions whose targets are already visible in the latest snapshot. Actions run as they stream in.",
+  "strict": true,
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "say": {
+     "type": "string",
+     "description": "What you are doing now, in at most 8 words, in the user's language."
+    },
+    "actions": {
+     "type": "array",
+     "items": {
+      "anyOf": [
+       {
+        "type": "object",
+        "properties": {
+         "op": {
+          "type": "string",
+          "enum": [
+           "click"
+          ]
+         },
+         "target": {
+          "$ref": "#/$defs/target"
+         },
+         "button": {
+          "type": "string",
+          "enum": [
+           "left",
+           "right",
+           "middle"
+          ]
+         },
+         "count": {
+          "type": "integer",
+          "enum": [
+           1,
+           2,
+           3
+          ]
+         }
+        },
+        "required": [
+         "op",
+         "target",
+         "button",
+         "count"
+        ],
+        "additionalProperties": false
+       },
+       {
+        "type": "object",
+        "properties": {
+         "op": {
+          "type": "string",
+          "enum": [
+           "hover"
+          ]
+         },
+         "target": {
+          "$ref": "#/$defs/target"
+         }
+        },
+        "required": [
+         "op",
+         "target"
+        ],
+        "additionalProperties": false
+       },
+       {
+        "type": "object",
+        "properties": {
+         "op": {
+          "type": "string",
+          "enum": [
+           "type"
+          ]
+         },
+         "target": {
+          "anyOf": [
+           {
+            "$ref": "#/$defs/target"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "text": {
+          "type": "string"
+         },
+         "replace": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "op",
+         "target",
+         "text",
+         "replace"
+        ],
+        "additionalProperties": false
+       },
+       {
+        "type": "object",
+        "properties": {
+         "op": {
+          "type": "string",
+          "enum": [
+           "key"
+          ]
+         },
+         "keys": {
+          "type": "string",
+          "description": "For example ctrl+s, enter, alt+tab"
+         }
+        },
+        "required": [
+         "op",
+         "keys"
+        ],
+        "additionalProperties": false
+       },
+       {
+        "type": "object",
+        "properties": {
+         "op": {
+          "type": "string",
+          "enum": [
+           "scroll"
+          ]
+         },
+         "target": {
+          "anyOf": [
+           {
+            "$ref": "#/$defs/target"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "direction": {
+          "type": "string",
+          "enum": [
+           "up",
+           "down",
+           "left",
+           "right"
+          ]
+         },
+         "notches": {
+          "type": "integer"
+         }
+        },
+        "required": [
+         "op",
+         "target",
+         "direction",
+         "notches"
+        ],
+        "additionalProperties": false
+       },
+       {
+        "type": "object",
+        "properties": {
+         "op": {
+          "type": "string",
+          "enum": [
+           "drag"
+          ]
+         },
+         "from": {
+          "$ref": "#/$defs/target"
+         },
+         "to": {
+          "$ref": "#/$defs/target"
+         }
+        },
+        "required": [
+         "op",
+         "from",
+         "to"
+        ],
+        "additionalProperties": false
+       },
+       {
+        "type": "object",
+        "properties": {
+         "op": {
+          "type": "string",
+          "enum": [
+           "open_app"
+          ]
+         },
+         "name": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "op",
+         "name"
+        ],
+        "additionalProperties": false
+       },
+       {
+        "type": "object",
+        "properties": {
+         "op": {
+          "type": "string",
+          "enum": [
+           "open_url"
+          ]
+         },
+         "url": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "op",
+         "url"
+        ],
+        "additionalProperties": false
+       },
+       {
+        "type": "object",
+        "properties": {
+         "op": {
+          "type": "string",
+          "enum": [
+           "wait"
+          ]
+         },
+         "for": {
+          "$ref": "#/$defs/condition"
+         },
+         "timeout_ms": {
+          "type": "integer"
+         }
+        },
+        "required": [
+         "op",
+         "for",
+         "timeout_ms"
+        ],
+        "additionalProperties": false
+       },
+       {
+        "type": "object",
+        "properties": {
+         "op": {
+          "type": "string",
+          "enum": [
+           "annotate"
+          ]
+         },
+         "shape": {
+          "type": "string",
+          "enum": [
+           "circle",
+           "box",
+           "arrow",
+           "highlight",
+           "note"
+          ]
+         },
+         "target": {
+          "$ref": "#/$defs/target"
+         },
+         "text": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         }
+        },
+        "required": [
+         "op",
+         "shape",
+         "target",
+         "text"
+        ],
+        "additionalProperties": false
+       },
+       {
+        "type": "object",
+        "properties": {
+         "op": {
+          "type": "string",
+          "enum": [
+           "clear_annotations"
+          ]
+         }
+        },
+        "required": [
+         "op"
+        ],
+        "additionalProperties": false
+       }
+      ]
+     }
+    },
+    "expect": {
+     "$ref": "#/$defs/condition"
+    }
+   },
+   "required": [
+    "say",
+    "actions",
+    "expect"
+   ],
+   "additionalProperties": false,
+   "$defs": {
+    "target": {
+     "anyOf": [
+      {
+       "type": "object",
+       "properties": {
+        "el": {
+         "type": "string",
+         "description": "Element ID from the latest snapshot, for example s41:3"
+        }
+       },
+       "required": [
+        "el"
+       ],
+       "additionalProperties": false
+      },
+      {
+       "type": "object",
+       "properties": {
+        "image": {
+         "type": "string",
+         "description": "ID of the image the coordinates refer to"
+        },
+        "x": {
+         "type": "integer"
+        },
+        "y": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "image",
+        "x",
+        "y"
+       ],
+       "additionalProperties": false
+      }
+     ]
+    },
+    "condition": {
+     "type": "object",
+     "description": "A result our app can check locally, without a model call.",
+     "properties": {
+      "kind": {
+       "type": "string",
+       "enum": [
+        "element_appears",
+        "element_gone",
+        "window_title_contains",
+        "value_equals",
+        "screen_changes",
+        "none"
+       ]
+      },
+      "value": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     "required": [
+      "kind",
+      "value"
+     ],
+     "additionalProperties": false
+    }
+   }
+  }
+ },
+ {
+  "type": "function",
+  "name": "look",
+  "description": "Ask for an image, or for more of the UI tree, when the latest snapshot is not enough.",
+  "strict": true,
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "scope": {
+     "type": "string",
+     "enum": [
+      "active_window",
+      "full_screen",
+      "element_tree"
+     ]
+    },
+    "around": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "scope",
+    "around"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "type": "function",
+  "name": "ask_user",
+  "description": "Ask one short question when the goal is ambiguous or information is missing.",
+  "strict": true,
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "question": {
+     "type": "string"
+    },
+    "options": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   },
+   "required": [
+    "question",
+    "options"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "type": "function",
+  "name": "escalate",
+  "description": "Hand the task to the stronger planning model.",
+  "strict": true,
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "reason": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "reason"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "type": "function",
+  "name": "finish",
+  "description": "End the task. Report honestly whether it worked.",
+  "strict": true,
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "status": {
+     "type": "string",
+     "enum": [
+      "done",
+      "partly_done",
+      "could_not_do"
+     ]
+    },
+    "summary": {
+     "type": "string"
+    },
+    "evidence": {
+     "type": "string",
+     "description": "What on the screen shows this result"
+    }
+   },
+   "required": [
+    "status",
+    "summary",
+    "evidence"
+   ],
+   "additionalProperties": false
+  }
+ }
+]
