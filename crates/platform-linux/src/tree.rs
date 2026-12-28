@@ -57,10 +57,14 @@ mod state {
     pub const SELECTED: u32 = 23;
     pub const SENSITIVE: u32 = 24;
     pub const SHOWING: u32 = 25;
+    pub const CHECKABLE: u32 = 41;
 }
 const SCROLL_PANE: u32 = 49;
 const PASSWORD_TEXT: u32 = 40;
 const TABLE: u32 = 55;
+const TOGGLE_BUTTON: u32 = 62;
+const DOCUMENT_FRAME: u32 = 82;
+const DOCUMENT_WEB: u32 = 95;
 
 fn role(number: u32, editable: bool) -> Role {
     match number {
@@ -175,7 +179,7 @@ impl Reader {
         windows: &[Window],
         limit: Duration,
     ) -> Result<UiTree, PlatformError> {
-        let walk = Arc::new(Walk::new(self.a11y.clone(), front.frame));
+        let walk = Arc::new(Walk::new(self.a11y.clone(), front));
         let (job, awake) = (walk.clone(), self.awake.clone());
         let state = (self.front.clone(), self.pids.clone());
         let (window, windows) = (front.clone(), windows.to_vec());
@@ -344,6 +348,23 @@ impl Place {
         Self { from: Rect::new(whole.x, whole.y, to.w, to.h), to }
     }
 
+    /// On a scaled screen, Chrome counts its own buttons in desktop units but
+    /// everything inside a page in real pixels, also the way from the corner of
+    /// the window. Its size of the page itself can be out of date. So take what
+    /// fits better to the panel around the page.
+    fn for_page(self, page: Rect, panel: Rect, scale: f64) -> Self {
+        let times = |v: i32| (f64::from(v) * scale).round() as i32;
+        let large = |r: Rect| Rect::new(times(r.x), times(r.y), times(r.w), times(r.h));
+        let off = |a: Rect| {
+            let parts = [a.x - page.x, a.y - page.y, a.w - page.w, a.h - page.h];
+            parts.iter().map(|v| v.abs()).sum::<i32>()
+        };
+        if off(large(panel)) < off(panel) {
+            return Self { from: large(self.from), to: self.to };
+        }
+        self
+    }
+
     fn in_window(&self, p: Point) -> Point {
         let back = Self { from: self.to, to: self.from };
         let r = back.on_desktop(Rect::new(p.x, p.y, 0, 0));
@@ -355,7 +376,7 @@ impl Place {
             if from == to || from <= 0 {
                 v
             } else {
-                (i64::from(v) * i64::from(to) / i64::from(from)) as i32
+                (f64::from(v) * f64::from(to) / f64::from(from)).round() as i32
             }
         };
         let (w, h) = (self.from.w, self.from.h);
@@ -376,6 +397,8 @@ struct Step {
     /// The position in the tree, for the order of the result.
     order: Vec<u32>,
     place: Place,
+    /// The parent, as the program counts it.
+    parent: Rect,
     /// What the scrolling parents leave visible.
     clip: Rect,
 }
@@ -383,6 +406,8 @@ struct Step {
 struct Walk {
     bus: Connection,
     window: Rect,
+    /// Pixels for one desktop unit.
+    scale: f64,
     found: Mutex<Vec<(Vec<u32>, Element)>>,
     url: Mutex<Option<String>>,
     partial: AtomicBool,
@@ -411,10 +436,11 @@ impl Facts {
 }
 
 impl Walk {
-    fn new(bus: Connection, window: Rect) -> Self {
+    fn new(bus: Connection, window: &Window) -> Self {
         Self {
             bus,
-            window,
+            window: window.frame,
+            scale: window.scale,
             found: Mutex::default(),
             url: Mutex::default(),
             partial: AtomicBool::new(false),
@@ -476,7 +502,7 @@ impl Walk {
             };
             let place = Place::new(f.bounds, window);
             let order = vec![u32::from(Some(i) == main), i as u32];
-            steps.push(Step { at: top, order, place, clip: window.frame });
+            steps.push(Step { at: top, order, place, parent: f.bounds, clip: window.frame });
         }
         self.walk(steps).await;
         Ok(())
@@ -526,7 +552,11 @@ impl Walk {
         if !f.is(state::SHOWING) && !f.is_wrapper() {
             return Vec::new();
         }
-        let bounds = step.place.on_desktop(f.bounds);
+        let place = match f.role {
+            DOCUMENT_FRAME | DOCUMENT_WEB => step.place.for_page(f.bounds, step.parent, self.scale),
+            _ => step.place,
+        };
+        let bounds = place.on_desktop(f.bounds);
         let visible = bounds.intersection(step.clip);
         // Some groups have no size of their own, but visible children.
         let has_size = f.bounds.w > 0 && f.bounds.h > 0;
@@ -535,7 +565,12 @@ impl Walk {
         }
         let password = f.role == PASSWORD_TEXT;
         let editable = f.is(state::EDITABLE);
-        let kind = role(f.role, editable);
+        let kind = match f.role {
+            // A switch on a page. An ordinary button that stays down is not
+            // marked like this.
+            TOGGLE_BUTTON if f.is(state::CHECKABLE) => Role::CheckBox,
+            other => role(other, editable),
+        };
         if has_size && f.is(state::SHOWING) {
             let element = self.element(&step.at, &f, kind, password, bounds).await;
             lock(&self.found).push((step.order.clone(), element));
@@ -547,14 +582,14 @@ impl Walk {
         let clips = matches!(f.role, 49 | 55 | 65 | 66 | 68 | 82 | 95 | 98) || is_long(f.role);
         let clip = if clips { visible.unwrap_or(step.clip) } else { step.clip };
         let children = if f.children > LONG_LIST && is_long(f.role) {
-            self.visible_children(&step.at, &f, &step.place, clip).await
+            self.visible_children(&step.at, &f, &place, clip).await
         } else {
             ask(&self.bus, &step.at, ACCESSIBLE, "GetChildren", &()).await.unwrap_or_default()
         };
         let next = |(i, at): (usize, Ref)| {
             let mut order = step.order.clone();
             order.push(i as u32);
-            Step { at, order, place: step.place, clip }
+            Step { at, order, place, parent: f.bounds, clip }
         };
         children.into_iter().enumerate().map(next).collect()
     }
@@ -630,7 +665,7 @@ impl Walk {
         let mut value = None;
         // Never even asked for on a password field.
         if !password {
-            if kind.is_editable() && f.role != 82 && f.role != 95 {
+            if kind.is_editable() && !matches!(f.role, DOCUMENT_FRAME | DOCUMENT_WEB) {
                 value = Some(self.text(at, MAX_TEXT).await);
             } else if matches!(kind, Role::Slider | Role::Progress) {
                 let v = property::<f64>(bus, at, "org.a11y.atspi.Value", "CurrentValue").await;
@@ -646,10 +681,13 @@ impl Walk {
             let hint = property::<String>(bus, at, ACCESSIBLE, "Description").await;
             hint.unwrap_or_default().trim().clone_into(&mut name);
         }
-        if matches!(f.role, 82 | 95) {
-            let document = "org.a11y.atspi.Document";
-            let url: Option<String> =
-                ask(bus, at, document, "GetAttributeValue", &"DocURL").await.ok();
+        if matches!(f.role, DOCUMENT_FRAME | DOCUMENT_WEB) {
+            let all: HashMap<String, String> =
+                ask(bus, at, "org.a11y.atspi.Document", "GetAttributes", &())
+                    .await
+                    .unwrap_or_default();
+            // Chrome has its own name for it.
+            let url = ["DocURL", "URI"].into_iter().find_map(|name| all.get(name).cloned());
             if let Some(url) = url.filter(|u| !u.is_empty()) {
                 // The outer page. Frames inside it come later in the tree, but
                 // may answer first.
@@ -659,7 +697,7 @@ impl Walk {
                 }
             }
         }
-        let on = f.is(state::CHECKED) || (f.role == 62 && f.is(state::PRESSED));
+        let on = f.is(state::CHECKED) || (f.role == TOGGLE_BUTTON && f.is(state::PRESSED));
         Element {
             key: format!("{}{}", at.0, at.1),
             role: kind,
@@ -700,11 +738,37 @@ mod tests {
             frame: client,
             client,
             buffer,
+            scale: 1.25,
             active: true,
             popup: false,
             shell: false,
             ours: false,
         }
+    }
+
+    #[test]
+    fn a_page_on_a_scaled_screen_counts_in_pixels() {
+        // Measured in Chrome 158.
+        let client = Rect::new(258, 31, 1018, 802);
+        let window = window(client, Rect::new(242, 21, 1050, 844));
+        let place = Place::new(Rect::new(0, 0, 1050, 844), &window);
+        let panel = Rect::new(16, 97, 1018, 715);
+        let page = Rect::new(20, 121, 1273, 894);
+        // The page was there before the window got its size.
+        let old = Rect::new(20, 121, 1600, 1000);
+        for (page, button) in [
+            (panel, Rect::new(316, 297, 120, 40)),
+            (page, Rect::new(395, 371, 150, 50)),
+            (old, Rect::new(395, 371, 150, 50)),
+        ] {
+            let b = place.for_page(page, panel, 1.25).on_desktop(button);
+            assert_eq!(b, Rect::new(558, 318, 120, 40));
+        }
+        // A frame inside a page counts like the page.
+        let inside =
+            place.for_page(Rect::new(30, 200, 400, 300), Rect::new(29, 199, 402, 302), 1.25);
+        assert_eq!(inside.from, place.from);
+        assert_eq!(place.for_page(page, page, 1.0).from, place.from);
     }
 
     #[test]

@@ -44,6 +44,8 @@ pub(crate) struct Window {
     pub client: Rect,
     /// The same with the shadow, if the app draws that too.
     pub buffer: Rect,
+    /// Pixels for one desktop unit, on its monitor.
+    pub scale: f64,
     pub active: bool,
     pub popup: bool,
     /// Panels, notifications and the desktop.
@@ -73,6 +75,7 @@ struct Raw {
     frame: [f64; 4],
     client: [f64; 4],
     buffer: [f64; 4],
+    scale: f64,
     active: bool,
     popup: bool,
     shell: bool,
@@ -176,6 +179,7 @@ impl Listener {
                 frame: rect(r.frame),
                 client: rect(r.client),
                 buffer: rect(r.buffer),
+                scale: r.scale,
                 active: r.active,
                 popup: r.popup,
                 shell: r.shell || (r.pid == me && r.class.starts_with(PANEL)),

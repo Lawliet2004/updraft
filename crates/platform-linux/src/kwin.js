@@ -24,6 +24,7 @@ function report() {
     frame: rect(w.frameGeometry),
     client: rect(w.clientGeometry),
     buffer: rect(w.bufferGeometry),
+    scale: w.output ? w.output.devicePixelRatio : 1,
     active: w === workspace.activeWindow,
     popup: w.popupWindow || w.popupMenu || w.dropdownMenu || w.comboBox || w.tooltip,
     shell: w.desktopWindow || w.dock || w.notification || w.criticalNotification || w.onScreenDisplay,
@@ -42,7 +43,8 @@ function follow(w) {
   if (w.pid === PID && !w.excludeFromCapture) w.excludeFromCapture = true;
   for (const change of [
     "activeChanged", "captionChanged", "clientGeometryChanged", "desktopsChanged",
-    "frameGeometryChanged", "hiddenChanged", "minimizedChanged", "stackingOrderChanged",
+    "frameGeometryChanged", "hiddenChanged", "minimizedChanged", "outputChanged",
+    "stackingOrderChanged",
   ])
     if (w[change]) w[change].connect(later);
 }
