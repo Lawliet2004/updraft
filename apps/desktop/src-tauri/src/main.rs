@@ -11,6 +11,7 @@ mod links;
 mod marks;
 mod service;
 mod shell;
+mod speech;
 
 use std::{
     process::ExitCode,
@@ -29,6 +30,7 @@ pub struct App {
     service: Arc<Service>,
     shell: shell::Shell,
     remove_marks: mpsc::UnboundedSender<Remove>,
+    speech: Arc<speech::Speech>,
     taken_shortcuts: Mutex<Vec<String>>,
 }
 
@@ -62,6 +64,12 @@ fn main() -> ExitCode {
         .invoke_handler(tauri::generate_handler![
             commands::overview,
             commands::submit,
+            commands::speech,
+            commands::toggle_microphone,
+            commands::microphones,
+            commands::download_speech_model,
+            commands::cancel_speech_download,
+            commands::remove_speech_model,
             commands::stop,
             commands::resume,
             commands::decide,
@@ -130,10 +138,31 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     }));
 
     let (remove_marks, removed) = mpsc::unbounded_channel();
+    let (to, also) = (app.clone(), app.clone());
+    let speech = speech::Speech::new(
+        &dir,
+        &service,
+        move |state| {
+            if let Err(e) = to.emit("speech", state) {
+                tracing::warn!("the windows were not told about the microphone: {e}");
+            }
+        },
+        move |text| {
+            let app = also.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Err(problem) = commands::start(&app, &text).await
+                    && let Err(e) = app.emit("refused", problem)
+                {
+                    tracing::warn!("the bar was not told about a problem: {e}");
+                }
+            });
+        },
+    );
     app.manage(App {
         service: service.clone(),
         shell: shell::Shell::default(),
         remove_marks,
+        speech: speech.clone(),
         taken_shortcuts: Mutex::default(),
     });
 
@@ -153,6 +182,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     shell::create(app)?;
+    speech.apply_settings();
     app.state::<App>().set_taken_shortcuts(shell::register_shortcuts(app));
     tray(app)?;
 

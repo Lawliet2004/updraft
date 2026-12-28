@@ -263,6 +263,21 @@ button.stop:disabled {
   border-color: var(--line);
   color: var(--soft);
 }
+button.mic.on {
+  background: var(--warm);
+  border-color: var(--warm);
+  color: var(--bg);
+  font-weight: 600;
+}
+.heard {
+  padding: 0 0.3em;
+  color: var(--soft);
+  overflow-wrap: anywhere;
+}
+progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
 .bar form input {
   padding: 0.55em 0.8em;
   background: var(--raised);

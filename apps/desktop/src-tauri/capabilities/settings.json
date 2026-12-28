@@ -20,6 +20,11 @@
     "allow-history",
     "allow-clear-history",
     "allow-open-link",
-    "allow-quit"
+    "allow-quit",
+    "allow-speech",
+    "allow-microphones",
+    "allow-download-speech-model",
+    "allow-cancel-speech-download",
+    "allow-remove-speech-model"
   ]
 }

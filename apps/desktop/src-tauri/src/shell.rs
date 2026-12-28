@@ -295,6 +295,7 @@ pub fn register_shortcuts(app: &AppHandle) -> Vec<String> {
     }
     let keys = app.state::<App>().service.settings().shortcuts;
     let mut failed = Vec::new();
+    let mut taken = None;
     let mut register = |keys: &str, run: fn(&AppHandle)| {
         let result = shortcuts.on_shortcut(keys, move |app, _, event| {
             if event.state == ShortcutState::Pressed {
@@ -311,8 +312,25 @@ pub fn register_shortcuts(app: &AppHandle) -> Vec<String> {
         give_focus_back(app);
         app.state::<App>().service.resume();
     });
+    if app.state::<App>().service.settings().voice.enabled {
+        let talk = shortcuts.on_shortcut(keys.push_to_talk.as_str(), |app, _, event| {
+            let speech = &app.state::<App>().speech;
+            match event.state {
+                ShortcutState::Pressed => {
+                    show_bar(app);
+                    speech.press();
+                }
+                ShortcutState::Released => speech.release(),
+            }
+        });
+        if let Err(e) = talk {
+            tracing::warn!("shortcut {}: {e}", keys.push_to_talk);
+            taken = Some(keys.push_to_talk.clone());
+        }
+    }
     // The input hook sees this key too. Two ways to stop are better than one.
     register(&keys.stop, |app| app.state::<App>().service.stop(StopSource::GlobalKey));
+    failed.extend(taken);
     failed
 }
 

@@ -51,6 +51,9 @@ jobs:
       - name: Interface
         working-directory: apps/desktop
         run: npm ci && npm run lint && npm run build && npm test
+      - name: Speech library, with a pinned hash
+        shell: bash
+        run: tools/speech-libs.sh
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked

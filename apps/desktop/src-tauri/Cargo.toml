@@ -36,6 +36,7 @@ updraft-platform.workspace = true
 updraft-platform-fake = { workspace = true, optional = true }
 updraft-policy.workspace = true
 updraft-providers.workspace = true
+updraft-voice.workspace = true
 
 [target."cfg(windows)".dependencies]
 updraft-platform-windows.workspace = true

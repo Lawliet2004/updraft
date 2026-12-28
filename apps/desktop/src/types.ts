@@ -167,6 +167,21 @@ export interface HistoryEntry {
   models: string[];
 }
 
+export interface SpeechState {
+  status: "off" | "needs_model" | "loading" | "ready" | "failed";
+  /** True exactly while the microphone is open. */
+  listening: boolean;
+  problem: string | null;
+  download: { done: number; total: number } | null;
+}
+export interface SpeechModel {
+  name: string;
+  license: string;
+  bytes: number;
+  installed: boolean;
+  experimental: boolean;
+}
+
 export interface Problem {
   code: string;
   text: string;

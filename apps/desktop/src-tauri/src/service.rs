@@ -341,6 +341,17 @@ impl Service {
         })
     }
 
+    pub fn is_busy(&self) -> bool {
+        self.busy_agent().is_some()
+    }
+
+    /// The user began to correct something.
+    pub fn hold(&self) {
+        if let Some(agent) = self.agent() {
+            agent.hold();
+        }
+    }
+
     /// Starts a task, or passes the text to the one that is running.
     pub async fn submit(self: &Arc<Self>, text: &str) -> Result<(), Problem> {
         if let Some(agent) = self.busy_agent() {

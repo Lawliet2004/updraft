@@ -9,11 +9,19 @@ import type {
   Overview,
   Problem,
   Settings,
+  SpeechModel,
+  SpeechState,
 } from "./types";
 
 export const api = {
   overview: () => invoke<Overview>("overview"),
   submit: (text: string) => invoke<void>("submit", { text }),
+  speech: () => invoke<{ state: SpeechState; model: SpeechModel | null }>("speech"),
+  toggleMicrophone: () => invoke<void>("toggle_microphone"),
+  microphones: () => invoke<string[]>("microphones"),
+  downloadSpeechModel: () => invoke<void>("download_speech_model"),
+  cancelSpeechDownload: () => invoke<void>("cancel_speech_download"),
+  removeSpeechModel: () => invoke<void>("remove_speech_model"),
   stop: () => invoke<void>("stop"),
   resume: () => invoke<void>("resume"),
   decide: (id: string, decision: Decision) => invoke<void>("decide", { id, decision }),
@@ -44,7 +52,7 @@ export function asProblem(e: unknown): Problem {
 
 /** Listens for as long as the component is shown. `run` must not change. */
 export function useListener<T>(
-  event: "events" | "marks" | "changed" | "focus-input",
+  event: "events" | "marks" | "changed" | "focus-input" | "speech" | "refused",
   run: (payload: T) => void,
 ) {
   useEffect(() => {
@@ -67,4 +75,18 @@ export function useOverview(): Overview | null {
   useEffect(load, [load]);
   useListener("changed", load);
   return overview;
+}
+
+/** The microphone and the speech model. `null` until the first answer. */
+export function useSpeech(): SpeechState | null {
+  const [state, setState] = useState<SpeechState | null>(null);
+  useEffect(() => {
+    api
+      .speech()
+      // An event that came first is newer than this answer.
+      .then((s) => setState((now) => now ?? s.state))
+      .catch(console.error);
+  }, []);
+  useListener("speech", setState as (state: SpeechState) => void);
+  return state;
 }

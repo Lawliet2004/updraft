@@ -1,8 +1,9 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Approval } from "./Approval";
-import { api, asProblem, onEvents, useListener, useOverview } from "./api";
+import { api, asProblem, onEvents, useListener, useOverview, useSpeech } from "./api";
 import { Icon } from "./Icon";
+import { hush, speak } from "./speak";
 import { Timeline } from "./Timeline";
 import type { AgentEvent, Help, Overview, Problem, State } from "./types";
 import { apply, emptyView, isBusy, prettyKeys, stateText } from "./view";
@@ -29,6 +30,7 @@ const billing = {
 
 export function Bar() {
   const overview = useOverview();
+  const speech = useSpeech();
   const [view, setView] = useState(emptyView);
   const [text, setText] = useState("");
   const [open, setOpen] = useState(true);
@@ -54,6 +56,18 @@ export function Bar() {
     if (view.state !== "idle") setProblem(null);
   }, [view.state]);
 
+  useListener("refused", setProblem as (problem: Problem) => void);
+  // Replies are never read out while the microphone is always open: it would
+  // take them for the user's words.
+  const voice = overview?.settings.voice;
+  const reads = voice?.enabled && voice.spoken_replies && !voice.hands_free;
+  const reply = view.question?.question ?? view.result?.summary;
+  const quiet = speech?.listening || view.state === "idle";
+  useEffect(() => {
+    if (reads && reply && !quiet) speak(reply, voice.language);
+    return hush;
+  }, [reads, reply, quiet, voice?.language]);
+
   const run = (what: Promise<unknown>) => {
     setProblem(null);
     what.catch((e: unknown) => setProblem(asProblem(e)));
@@ -66,7 +80,8 @@ export function Bar() {
   const stop = () => run(api.stop());
   const busy = isBusy(view.state);
   const shortcuts = overview?.settings.shortcuts;
-  const status = stateText(view, shortcuts?.resume ?? "");
+  const listening = speech?.listening ?? false;
+  const status = listening && !busy ? "Listening" : stateText(view, shortcuts?.resume ?? "");
   const waitsForUser = view.state === "user_control" || view.state === "paused";
 
   return (
@@ -87,6 +102,20 @@ export function Bar() {
         {waitsForUser && (
           <button type="button" className="primary" onClick={() => run(api.resume())}>
             Continue
+          </button>
+        )}
+        {voice?.enabled && speech && (
+          <button
+            type="button"
+            className={listening ? "mic on" : "quiet mic"}
+            aria-pressed={listening}
+            aria-label={listening ? "Microphone is on. Turn it off" : "Speak"}
+            title={`Or hold ${prettyKeys(shortcuts?.push_to_talk ?? "")}`}
+            disabled={speech.status !== "ready"}
+            onClick={() => run(api.toggleMicrophone())}
+          >
+            <Icon name={listening ? "mic" : "mic_off"} />
+            {listening && "On"}
           </button>
         )}
         {view.rows.length > 0 && (
@@ -137,6 +166,19 @@ export function Bar() {
         />
       </form>
 
+      {listening && (
+        <p className="heard" aria-live="off">
+          {view.transcript || "Say what to do."}
+        </p>
+      )}
+      {!listening && view.transcript && busy && <p className="heard">“{view.transcript}”</p>}
+      {voice?.enabled && speech?.status === "needs_model" && (
+        <NoticeLine
+          text="Voice needs a speech model. You can download it in settings."
+          help="settings"
+        />
+      )}
+      {speech?.problem && <NoticeLine text={speech.problem} help="settings" />}
       {problem && <ProblemLine problem={problem} />}
       {view.notice && <NoticeLine text={view.notice.text} help={view.notice.help} />}
       {view.approval && (

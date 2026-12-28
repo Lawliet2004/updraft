@@ -20,6 +20,8 @@
     "allow-keep-bar-position",
     "allow-open-settings",
     "allow-sign-in",
-    "allow-open-link"
+    "allow-open-link",
+    "allow-speech",
+    "allow-toggle-microphone"
   ]
 }

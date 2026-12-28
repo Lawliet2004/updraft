@@ -25,7 +25,7 @@ const overview: Overview = {
       push_to_talk: "ctrl+alt+v",
     },
     voice: {
-      enabled: false,
+      enabled: scene === "listening" || scene === "voice",
       hands_free: false,
       microphone: null,
       language: "en",
@@ -82,6 +82,7 @@ const start: EventKind[] = [
 ];
 const scenes: Record<string, EventKind[]> = {
   idle: [],
+  listening: [{ type: "transcript_partial", text: "Reply to Asha that Friday" }],
   running: [
     ...start,
     { type: "escalated", reason: "a check failed twice" },
@@ -137,6 +138,23 @@ mockIPC(
   (command) => {
     if (command === "overview") return overview;
     if (command === "overlay_place") return { x: 0, y: 0, scale: 1 };
+    if (command === "microphones") return ["USB microphone"];
+    if (command === "speech")
+      return {
+        state: {
+          status: "ready",
+          listening: scene === "listening",
+          problem: null,
+          download: scene === "voice" ? { done: 190_000_000, total: 475_273_363 } : null,
+        },
+        model: {
+          name: "Nemotron 3.5 Streaming",
+          license: "OpenMDW 1.1",
+          bytes: 475_273_363,
+          installed: false,
+          experimental: false,
+        },
+      };
     if (command === "history")
       return [
         {
@@ -154,6 +172,9 @@ await import("../src/main");
 document.documentElement.style.background =
   label === "settings" ? "" : "linear-gradient(120deg,#cfd8dc,#5a6d75)";
 setTimeout(async () => {
+  // `page=Voice` opens that page of the settings.
+  for (const button of document.querySelectorAll<HTMLElement>("nav button"))
+    if (button.textContent === query.get("page")) button.click();
   await emit(
     "events",
     (scenes[scene] ?? []).map((kind, seq) => ({ seq, task: "t", at_ms: 0, kind })),

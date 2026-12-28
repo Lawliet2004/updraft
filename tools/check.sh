@@ -43,6 +43,9 @@ ui() {
     npx tsc --noEmit && npm run -s lint && npx vitest run
 }
 
+# Each is fetched once, and its hash is checked.
+tools/speech-libs.sh linux && tools/speech-libs.sh windows || exit 1
+
 # The app embeds the built pages, so they must exist before it compiles.
 [ -f apps/desktop/dist/index.html ] || (cd apps/desktop && npm ci && npm run build) || exit 1
 

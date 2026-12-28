@@ -3,6 +3,12 @@
 const COMMANDS: &[&str] = &[
     "overview",
     "submit",
+    "speech",
+    "toggle_microphone",
+    "microphones",
+    "download_speech_model",
+    "cancel_speech_download",
+    "remove_speech_model",
     "stop",
     "resume",
     "decide",

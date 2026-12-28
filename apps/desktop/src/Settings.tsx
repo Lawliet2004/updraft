@@ -3,12 +3,14 @@ import { Account } from "./Account";
 import { api, asProblem, useOverview } from "./api";
 import { Guide } from "./Guide";
 import { Icon } from "./Icon";
+import { VoicePage } from "./VoicePage";
 import type { AppRule, HistoryEntry, Overview, Problem, Settings } from "./types";
 import { prettyKeys } from "./view";
 
 const pages = {
   account: "Account",
   agent: "Agent",
+  voice: "Voice",
   rules: "App rules",
   shortcuts: "Shortcuts",
   look: "Appearance",
@@ -67,6 +69,7 @@ export function SettingsWindow() {
         {page === "agent" && (
           <AgentPage settings={overview.settings} overview={overview} save={save} />
         )}
+        {page === "voice" && <VoicePage overview={overview} save={save} />}
         {page === "rules" && <Rules rules={overview.settings.app_rules} save={save} />}
         {page === "shortcuts" && <Shortcuts overview={overview} save={save} />}
         {page === "look" && <Look settings={overview.settings} save={save} />}
@@ -120,21 +123,28 @@ export function Choice<T extends string>({
   );
 }
 
-function Check({
+export function Check({
   label,
   hint,
   checked,
+  disabled,
   onChange,
 }: {
   label: string;
   hint?: ReactNode;
   checked: boolean;
+  disabled?: boolean;
   onChange: (on: boolean) => void;
 }) {
   return (
     <div className="field">
       <label className="check">
-        <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+        <input
+          type="checkbox"
+          checked={checked}
+          disabled={disabled}
+          onChange={(e) => onChange(e.target.checked)}
+        />
         {label}
       </label>
       {hint && <p className="hint">{hint}</p>}
@@ -340,6 +350,7 @@ function Shortcuts({ overview, save }: { overview: Overview; save: Save }) {
       {field("open", "Open the bar")}
       {field("stop", "Stop the agent")}
       {field("resume", "Let the agent continue")}
+      {field("push_to_talk", "Hold to talk")}
     </>
   );
 }

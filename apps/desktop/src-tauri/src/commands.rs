@@ -13,6 +13,7 @@ use crate::{
     marks::Remove,
     service::{Overview, Problem},
     shell,
+    speech::{SpeechModel, SpeechState},
 };
 
 type Reply<T> = Result<T, Problem>;
@@ -41,17 +42,67 @@ pub async fn overview(app: State<'_, App>) -> Reply<FullOverview> {
 }
 
 #[tauri::command]
-pub async fn submit(handle: AppHandle, app: State<'_, App>, text: String) -> Reply<()> {
+pub async fn submit(handle: AppHandle, text: String) -> Reply<()> {
+    start(&handle, &text).await
+}
+
+/// For typed and for spoken requests.
+pub async fn start(handle: &AppHandle, text: &str) -> Reply<()> {
     if text.chars().count() > 8000 {
         return Err(Problem { code: "input", text: "That is too long.".into() });
     }
-    if let Err(e) = shell::cover_monitors(&handle) {
+    if let Err(e) = shell::cover_monitors(handle) {
         tracing::warn!("the overlay could not be placed: {e}");
     }
+    let app = handle.state::<App>();
     // Marks from an earlier answer are about an older screen.
     let _ = app.remove_marks.send(Remove::All);
-    shell::give_focus_back(&handle);
-    app.service.submit(&text).await
+    shell::give_focus_back(handle);
+    app.service.submit(text).await
+}
+
+// ---- Voice ----------------------------------------------------------------
+
+#[derive(Serialize)]
+pub struct Speaking {
+    state: SpeechState,
+    model: Option<SpeechModel>,
+}
+
+#[tauri::command]
+pub async fn speech(app: State<'_, App>) -> Reply<Speaking> {
+    Ok(Speaking { state: app.speech.state(), model: app.speech.model() })
+}
+
+/// The microphone button: starts listening, or mutes.
+#[tauri::command]
+pub async fn toggle_microphone(app: State<'_, App>) -> Reply<()> {
+    app.speech.toggle();
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn microphones() -> Reply<Vec<String>> {
+    // Some sound systems take a while to answer.
+    tokio::task::spawn_blocking(updraft_voice::mic::microphones)
+        .await
+        .map_err(|e| Problem { code: "speech", text: e.to_string() })
+}
+
+#[tauri::command]
+pub async fn download_speech_model(app: State<'_, App>) -> Reply<()> {
+    app.speech.download().await
+}
+
+#[tauri::command]
+pub async fn cancel_speech_download(app: State<'_, App>) -> Reply<()> {
+    app.speech.cancel_download();
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn remove_speech_model(app: State<'_, App>) -> Reply<()> {
+    app.speech.remove_model()
 }
 
 #[tauri::command]
@@ -108,7 +159,15 @@ pub async fn save_settings(
 ) -> Reply<()> {
     let old = app.service.settings();
     app.service.save_settings(settings.clone()).await?;
-    if old.shortcuts != settings.shortcuts {
+    if old.voice != settings.voice || old.privacy_accepted != settings.privacy_accepted {
+        let speech = app.speech.clone();
+        // Waits for the old voice thread to end.
+        let applied = tokio::task::spawn_blocking(move || speech.apply_settings()).await;
+        if let Err(e) = applied {
+            tracing::error!("voice settings: {e}");
+        }
+    }
+    if old.shortcuts != settings.shortcuts || old.voice.enabled != settings.voice.enabled {
         app.set_taken_shortcuts(shell::register_shortcuts(&handle));
     }
     changed(&handle);
