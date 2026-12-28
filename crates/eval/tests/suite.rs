@@ -34,7 +34,6 @@ async fn no_task_passes_when_nothing_was_done() {
     let runner = runner().await;
     for task in runner.suite.tasks.iter().filter(|t| t.group != "native") {
         let r = runner.run(task, Arc::new(Solver::claimer()), 1).await.unwrap();
-        // The local commands may solve a few of these without a model.
-        assert!(!r.ok || r.model_calls == 0, "{} passed without any work", task.id);
+        assert!(!r.ok, "{} passed without any work", task.id);
     }
 }

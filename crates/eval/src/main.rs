@@ -1,6 +1,11 @@
 //! Runs the tasks with a real model and writes a report.
 
-use std::{path::PathBuf, process::ExitCode, sync::Arc};
+use std::{
+    path::PathBuf,
+    process::ExitCode,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use clap::{Parser, ValueEnum};
 use updraft_agent::Models;
@@ -11,7 +16,7 @@ use updraft_eval::{
     run::{Record, Runner},
     screen::Screen,
     script::Solver,
-    task::Suite,
+    task::{Suite, Task},
 };
 use updraft_providers::{Capabilities, ModelProvider, OpenAi, SpendMeter};
 
@@ -36,6 +41,9 @@ struct Args {
     task: Vec<String>,
     #[arg(long, default_value_t = 1)]
     runs: u32,
+    /// Repeat for this long and watch the memory. Only for scripted tasks
+    #[arg(long, conflicts_with = "runs")]
+    minutes: Option<u64>,
     #[arg(long, default_value = "target/eval")]
     out: PathBuf,
     /// Start, although this uses up plan allowance or money
@@ -154,6 +162,12 @@ async fn run(args: Args) -> Result<bool> {
         None => "Scripted solutions, no model".into(),
     };
     let runner = Runner { suite, screen, models, choice };
+    if let Some(minutes) = args.minutes {
+        if provider.is_some() {
+            return Err("--minutes works only with --with script".into());
+        }
+        return soak(&runner, &tasks, Duration::from_secs(minutes * 60)).await;
+    }
     let mut records: Vec<Record> = Vec::new();
     'all: for run in 1..=args.runs {
         for task in &tasks {
@@ -181,6 +195,45 @@ async fn run(args: Args) -> Result<bool> {
     std::fs::write(base.with_extension("md"), &text)?;
     println!("\n{text}\nSaved as {}.md and .json", base.display());
     Ok(records.iter().all(|r| r.ok))
+}
+
+/// Runs the scripted tasks again and again. Fails if any run fails, a key stays
+/// down, or the memory keeps growing.
+async fn soak(runner: &Runner, tasks: &[Task], limit: Duration) -> Result<bool> {
+    let start = Instant::now();
+    let (mut runs, mut failed, mut memory) = (0u32, 0u32, Vec::new());
+    while start.elapsed() < limit {
+        for task in tasks {
+            let record = runner.run(task, Arc::new(Solver::new(task)), runs).await?;
+            runs += 1;
+            if !record.ok {
+                failed += 1;
+                println!("FAILED {}: {}", task.id, record.wrong.join("; "));
+            }
+        }
+        let now = memory_mb().ok_or("the memory use of this program is not known")?;
+        memory.push(now);
+        println!(
+            "{:>5} s  {runs:>6} tasks  {failed} failed  {now:.1} MB",
+            start.elapsed().as_secs()
+        );
+    }
+    // The first quarter fills caches.
+    let warm = memory.len() / 4;
+    let growth = memory.last().copied().unwrap_or(0.0) - memory[warm.min(memory.len() - 1)];
+    println!("After warming up, the memory changed by {growth:+.1} MB.");
+    Ok(failed == 0 && growth < 15.0)
+}
+
+fn memory_mb() -> Option<f64> {
+    #[cfg(windows)]
+    return updraft_platform_windows::memory_in_use().map(|bytes| bytes as f64 / 1e6);
+    #[cfg(not(windows))]
+    {
+        let status = std::fs::read_to_string("/proc/self/status").ok()?;
+        let line = status.lines().find_map(|l| l.strip_prefix("VmRSS:"))?;
+        Some(line.trim().strip_suffix(" kB")?.parse::<f64>().ok()? / 1e3)
+    }
 }
 
 fn name(value: &impl ValueEnum) -> String {

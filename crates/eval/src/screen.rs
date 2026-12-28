@@ -147,7 +147,7 @@ impl Screen {
         #[cfg(windows)]
         if matches!(self.kind, Kind::Windows) {
             let agent = agent.clone();
-            let stop = "ctrl+alt+s".parse().map_err(|_| "the stop key is not valid")?;
+            let stop = "ctrl+alt+backspace".parse().map_err(|_| "the stop key is not valid")?;
             let watcher = updraft_platform_windows::InputWatcher::start(
                 stop,
                 Box::new(move |signal| agent.signal(signal)),
