@@ -3,19 +3,21 @@
 # commands into the bar and checks what really happened. Nothing touches the
 # real desktop. Build first:
 #   (cd apps/desktop && npx tauri build --debug --no-bundle)
+# To test a package instead, set UPDRAFT_LAB_PACKAGE to a folder where it was
+# unpacked with "dpkg-deb -x".
 set -euo pipefail
 cd "$(dirname "$0")/.."
-cargo build -q -p updraft-platform-linux --example user
+cargo build -q -p updraft-eval --example user
 if [ $# = 0 ]; then
     # Each part has its own session, so they can run at the same time.
     out=$(mktemp -d)
     trap 'rm -rf "${out:?}"' EXIT
-    for part in edit view control; do
+    for part in edit view control model; do
         (set +e; "$0" $part >"$out/$part" 2>&1; echo $? >"$out/$part.code") &
     done
     wait
     failed=0
-    for part in edit view control; do
+    for part in edit view control model; do
         echo "== $part"
         cat "$out/$part"
         [ "$(cat "$out/$part.code")" = 0 ] || failed=1
@@ -23,7 +25,8 @@ if [ $# = 0 ]; then
     exit $failed
 fi
 export UPDRAFT_REPO=$PWD
-export UPDRAFT_LAB_PROGRAM=$PWD/target/debug/updraft-desktop
+export UPDRAFT_LAB_PROGRAM=${UPDRAFT_LAB_PACKAGE:-}/usr/bin/updraft-desktop
+[ -n "${UPDRAFT_LAB_PACKAGE:-}" ] || UPDRAFT_LAB_PROGRAM=$PWD/target/debug/updraft-desktop
 export UPDRAFT_LAB_SECONDS=${UPDRAFT_LAB_SECONDS:-75}
 export UPDRAFT_LAB_WIDTH=1920 UPDRAFT_LAB_HEIGHT=1080 UPDRAFT_LAB_SCALE=${UPDRAFT_LAB_SCALE:-1.25}
 exec tools/linux-session.sh bash -c '
@@ -41,11 +44,14 @@ update-desktop-database "$apps" 2>/dev/null
 # Saving must not add anything to the text.
 printf "[KTextEditor Document]\nNewline at End of File=false\n" | tee "$HOME/.config/katerc" >"$HOME/.config/kwriterc"
 mkdir -p "$UPDRAFT_LAB/data"
-echo "{\"privacy_accepted\": true}" >"$UPDRAFT_LAB/data/settings.json"
+provider=
+# A model that this test itself plays. See crates/eval/examples/user/model.rs.
+[ "$0" = model ] && provider=", \"provider\": {\"kind\": \"open_ai_compatible\", \"base_url\": \"http://127.0.0.1:48611/v1\"}"
+echo "{\"privacy_accepted\": true$provider}" >"$UPDRAFT_LAB/data/settings.json"
 kate "$HOME/notes.txt" >/dev/null 2>&1 &
 sleep 1.5
 UPDRAFT_DATA_DIR=$UPDRAFT_LAB/data UPDRAFT_LOG=debug NO_COLOR=1 WEBKIT_DISABLE_DMABUF_RENDERER=1 \
-    "$UPDRAFT_REPO/target/debug/updraft-desktop" >"$UPDRAFT_LAB/app.log" 2>&1 &
+    "$UPDRAFT_LAB_PROGRAM" >"$UPDRAFT_LAB/app.log" 2>&1 &
 sleep 2.5
 "$UPDRAFT_REPO/target/debug/examples/user" "$0"
 code=$?

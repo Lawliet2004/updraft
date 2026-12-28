@@ -89,7 +89,7 @@ impl Solver {
 }
 
 /// The text of the newest snapshot that the model was sent.
-fn latest_screen(input: &[Value]) -> String {
+pub fn latest_screen(input: &[Value]) -> String {
     let mut found = String::new();
     let mut open: Vec<&Value> = input.iter().rev().collect();
     while let Some(v) = open.pop() {
@@ -104,7 +104,7 @@ fn latest_screen(input: &[Value]) -> String {
 }
 
 /// Finds the ID of an element, as the model would.
-fn find(screen: &str, role: &str, name: &str, exact: bool) -> Option<String> {
+pub fn find(screen: &str, role: &str, name: &str, exact: bool) -> Option<String> {
     let role = format!(" {role} ");
     screen.lines().find_map(|line| {
         let (id, rest) = line.split_once(&role)?;
@@ -161,7 +161,7 @@ fn action(step: &[String], screen: &str, page: (f64, f64)) -> Result<Value, Stri
 }
 
 /// The raw events of an answer that calls one tool.
-fn answer(n: usize, tool: &str, args: &Value) -> Vec<Value> {
+pub fn answer(n: usize, tool: &str, args: &Value) -> Vec<Value> {
     let (id, call, text) = (format!("fc_{n}"), format!("call_{n}"), args.to_string());
     let item = |a: &str| json!({"type": "function_call", "id": id, "call_id": call, "name": tool, "arguments": a});
     vec![

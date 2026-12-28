@@ -3,6 +3,10 @@
 //! connection sends the input, so for the app it is the user's.
 //! Run it with `tools/linux-app-test.sh`.
 #![allow(clippy::print_stdout, clippy::unwrap_used, reason = "a tool for developers")]
+#![cfg_attr(target_os = "linux", allow(clippy::too_many_lines, reason = "a list of tests"))]
+
+#[cfg(target_os = "linux")]
+mod model;
 
 #[cfg(target_os = "linux")]
 mod user {
@@ -12,11 +16,15 @@ mod user {
         time::{Duration, Instant, SystemTime},
     };
 
-    use updraft_core::Point;
+    use serde_json::{Value, json};
+    use updraft_core::{Point, Rect};
+    use updraft_eval::{browser::Browser, pages::Pages};
     use updraft_platform::{
         Button, Capture, CaptureArea, Chord, Desktop, InputEvent, InputSink, WindowInfo,
     };
     use updraft_platform_linux::Linux;
+
+    use crate::model::{Model, act, el};
 
     type Check = Result<(), String>;
 
@@ -343,6 +351,46 @@ mod user {
                 u.keys("ctrl+alt+backspace");
                 u.wait_state(from, &["Idle"], 1_500)
             });
+            self.test("a new simple command after taking over", |u| {
+                let from = u.enter("open slow program")?;
+                sleep(ms(300));
+                let p = u.desk.cursor();
+                for i in 1..=10 {
+                    let to = Point::new(p.x - i * 6, p.y - i * 3);
+                    u.desk.send(&InputEvent::Move(to)).unwrap();
+                    sleep(ms(8));
+                }
+                u.wait_state(from, &["UserControl"], 1_000)?;
+                // Nobody is signed in, so only a simple command can work.
+                u.say("scroll down")
+            });
+            self.test("without an account, a task that needs a model does not begin", |u| {
+                let before = (u.states().len(), u.bar().ok_or("there is no bar")?.bounds.h);
+                want(u.enter("write a poem about the sea").is_err(), "it began")?;
+                let after = (u.states().len(), u.bar().ok_or("the bar is gone")?.bounds.h);
+                want(after.0 == before.0 && after.1 > before.1, format!("{before:?} {after:?}"))?;
+                u.picture("sign-in");
+                Ok(())
+            });
+            self.test("without an account, a task that was taken over asks to sign in", |u| {
+                let from = u.enter("open slow program")?;
+                sleep(ms(300));
+                let p = u.desk.cursor();
+                for i in 1..=10 {
+                    let to = Point::new(p.x + i * 6, p.y + i * 3);
+                    u.desk.send(&InputEvent::Move(to)).unwrap();
+                    sleep(ms(8));
+                }
+                u.wait_state(from, &["UserControl"], 1_000)?;
+                let from = u.states().len();
+                // It ends as "Paused", and `enter` waits for other states.
+                let _ = u.enter("write a poem about the sea");
+                u.wait_state(from, &["Paused"], 3_000)?;
+                u.picture("sign-in-paused");
+                let from = u.states().len();
+                u.keys("ctrl+alt+backspace");
+                u.wait_state(from, &["Idle"], 1_500)
+            });
             self.test("the bar can be dragged and stays there", |u| {
                 let before = u.bar().ok_or("there is no bar")?.bounds;
                 let start = Point::new(before.x + 250, before.y + 20);
@@ -376,8 +424,263 @@ mod user {
             });
         }
 
+        /// With a model: a server on this computer that answers from a script.
+        fn model(&mut self) {
+            let runtime = tokio::runtime::Runtime::new().unwrap();
+            let model = Model::start();
+            let (pages, browser) = runtime.block_on(async {
+                (Pages::start().await.unwrap(), Browser::start(true).await.unwrap())
+            });
+            let show = |run: &str, page: &str| -> Check {
+                browser.show(&pages.url(run, page)).map_err(|e| e.to_string())?;
+                sleep(ms(300));
+                Ok(())
+            };
+            let holds = |run: &str, path: &str, wanted: Value| {
+                let now = || pages.state(run).pointer(path).cloned().unwrap_or(Value::Null);
+                let ok = until(1_500, || now() == wanted);
+                want(ok, format!("{path} is {}, not {wanted}", now()))
+            };
+            let typed = |s: &str, name: &str, text: &str| json!({"op": "type", "target": el(s, "edit", name), "text": text, "replace": true});
+            let click = |s: &str, role: &str, name: &str| json!({"op": "click", "target": el(s, role, name), "button": "left", "count": 1});
+
+            let down = |_: &str| {
+                act(json!([{"op": "scroll", "target": null, "direction": "down", "notches": 9}]))
+            };
+
+            self.test("a form, and every step is in the list", |u| {
+                show("a", "form.html")?;
+                model.play(vec![Box::new(move |s| {
+                    act(json!([
+                        typed(s, "Full name", "Zoë नमस्ते"),
+                        typed(s, "City", "Lagos"),
+                        click(s, "radio", "Family"),
+                    ]))
+                })]);
+                u.say("fill in the form for my friend")?;
+                holds("a", "/form/name", json!("Zoë नमस्ते"))?;
+                holds("a", "/form/city", json!("Lagos"))?;
+                holds("a", "/form/plan", json!("family"))?;
+                let steps = [
+                    "Type \"Zoë नमस्ते\" in \"Full name\"",
+                    "Type \"Lagos\" in \"City\"",
+                    "Click \"Family\"",
+                ];
+                u.bar_says(&steps)
+            });
+            self.test("sending waits for a click on Approve", |u| {
+                show("b", "form.html")?;
+                let send = move |s: &str| act(json!([click(s, "button", "Submit application")]));
+                model.play(vec![Box::new(down), Box::new(send)]);
+                let from = u.enter("send the form as it is")?;
+                u.wait_state(from, &["NeedsApproval"], 4_000)?;
+                sleep(ms(300));
+                holds("b", "/submitted", Value::Null)?;
+                u.click_in_bar("Approve")?;
+                u.wait_state(from, &["Finished"], 5_000)?;
+                holds("b", "/submitted/plan", json!("basic"))
+            });
+            self.test("Cancel sends nothing, and the model is told", |u| {
+                show("c", "form.html")?;
+                let send = move |s: &str| act(json!([click(s, "button", "Submit application")]));
+                model.play(vec![Box::new(down), Box::new(send)]);
+                let from = u.enter("send the form as it is")?;
+                u.wait_state(from, &["NeedsApproval"], 4_000)?;
+                u.click_in_bar("Cancel")?;
+                u.wait_state(from, &["Finished"], 5_000)?;
+                holds("c", "/submitted", Value::Null)?;
+                want(model.requests().len() == 3, "the model was not asked again")
+            });
+            self.test("a correction in the middle of a task", |u| {
+                show("d", "form.html")?;
+                let wait = |_: &str| act(json!([{"op": "wait", "for": {"kind": "element_appears", "value": "Something else"}, "timeout_ms": 9000}]));
+                model.play(vec![
+                    Box::new(wait),
+                    Box::new(move |s| act(json!([click(s, "radio", "Pro")]))),
+                ]);
+                let from = u.enter("choose the family plan when you are ready")?;
+                sleep(ms(900));
+                let start = Instant::now();
+                u.type_in_bar("no, take the pro plan instead")?;
+                u.wait_state(from, &["Finished"], 6_000)?;
+                println!("        the correction was done after {} ms", start.elapsed().as_millis());
+                holds("d", "/form/plan", json!("pro"))?;
+                let asked = model.requests();
+                let second = asked.get(1).map(Value::to_string).unwrap_or_default();
+                want(second.contains("no, take the pro plan"), "the model did not get it")?;
+                want(second.contains("choose the family plan"), "the task started again")
+            });
+            self.test("the bar steps aside for a click, and comes back", |u| {
+                show("f", "form.html")?;
+                let before = u.bar().ok_or("there is no bar")?.bounds;
+                let page = u.desk.read_tree(ms(900)).map_err(|e| e.to_string())?;
+                let field = page.elements.iter().find(|e| e.name == "Address and search bar");
+                let field = field.ok_or("no address field")?.bounds;
+                want(before.contains(field.center()), format!("{before:?} is not on {field:?}"))?;
+                let write =
+                    move |s: &str| act(json!([typed(s, "Address and search bar", "hello")]));
+                model.play(vec![Box::new(write)]);
+                let from = u.enter("write hello into the address field")?;
+                let away = || u.bar().is_some_and(|b| !b.bounds.intersects(field));
+                want(until(2_000, away), "the bar stayed")?;
+                u.wait_state(from, &["Finished"], 5_000)?;
+                let page = u.desk.read_tree(ms(900)).map_err(|e| e.to_string())?;
+                let now = page.elements.iter().find(|e| e.name == "Address and search bar");
+                let now = now.and_then(|e| e.value.clone());
+                want(now.as_deref() == Some("hello"), format!("the field holds {now:?}"))?;
+                let home = |b: WindowInfo| (b.bounds.x, b.bounds.y) == (before.x, before.y);
+                want(until(1_000, || u.bar().is_some_and(home)), "the bar did not come back")
+            });
+            self.test("a mark follows its text, and lets clicks through", |u| {
+                show("e", "article.html")?;
+                let heading = "Life at the river";
+                let mark = move |s: &str| act(json!([{"op": "annotate", "shape": "box", "target": el(s, "text", heading), "text": "Look here"}]));
+                model.play(vec![Box::new(mark)]);
+                let place = |u: &Self| {
+                    let tree = u.desk.read_tree(ms(900)).ok()?;
+                    let found = tree.elements.iter().find(|e| e.name == heading)?;
+                    Some(found.bounds)
+                };
+                let middle = u.front().ok_or("no window")?.bounds.center();
+                u.desk.send(&InputEvent::Move(middle)).unwrap();
+                sleep(ms(60));
+                while place(u).is_none_or(|b| b.y > middle.y + 150) {
+                    u.desk.send(&InputEvent::Scroll { dx: 0, dy: -1 }).unwrap();
+                    sleep(ms(250));
+                }
+                u.say("where does it say something about life at the river?")?;
+                u.reveal();
+                let near = |a: Rect, b: Rect| {
+                    (a.x - b.x).abs() < 5 && (a.y - b.y).abs() < 5 && (a.w - b.w).abs() < 9
+                };
+                for notches in [0i32, -1, -1, 2] {
+                    let before = place(u);
+                    let step = InputEvent::Scroll { dx: 0, dy: notches.signum() };
+                    (0..notches.abs()).for_each(|_| u.desk.send(&step).unwrap());
+                    let moved = || notches == 0 || place(u) != before;
+                    want(until(1_500, moved), "the page did not scroll")?;
+                    // The page is at rest by then, and Chrome has told where.
+                    sleep(ms(650));
+                    let start = Instant::now();
+                    let mut both = (None, None);
+                    let ok = until(1_000, || {
+                        both = (place(u), u.mark());
+                        matches!(both, (Some(a), Some(b)) if near(a, b))
+                    });
+                    u.picture(&format!("mark-{notches}"));
+                    want(ok, format!("text and mark: {both:?} after {notches}"))?;
+                    let took = start.elapsed().as_millis();
+                    println!("        {notches:>2} notches: right {} ms after the first movement", took + 650);
+                }
+                let area = u.mark().ok_or("no mark")?;
+                u.click_at(Point::new(area.right(), area.y));
+                let gone = until(1_000, || u.mark().is_none());
+                let (at, bar) = (u.desk.cursor(), u.bar().map(|b| b.bounds));
+                want(gone, format!("the X of {area:?} did nothing at {at:?}, bar {bar:?}"))?;
+                // The middle of a mark belongs to the page.
+                (0..20).for_each(|_| {
+                    u.desk.send(&InputEvent::Move(middle)).unwrap();
+                    u.desk.send(&InputEvent::Scroll { dx: 0, dy: -1 }).unwrap();
+                });
+                sleep(ms(900));
+                let next = move |s: &str| act(json!([{"op": "annotate", "shape": "circle", "target": el(s, "button", "Next page"), "text": null}]));
+                model.play(vec![Box::new(next)]);
+                u.say("how do I get to the next page?")?;
+                sleep(ms(400));
+                let page = u.desk.read_tree(ms(900)).map_err(|e| e.to_string())?;
+                let button = page.elements.iter().find(|e| e.name == "Next page");
+                u.click_at(button.ok_or("no button")?.bounds.center());
+                holds("e", "/read", json!(2))
+            });
+        }
+
+        /// Our own windows are in no picture. For these tests they have to be.
+        fn reveal(&self) {
+            let path = self.lab.join("reveal.js");
+            let code = "workspace.stackingOrder.forEach(w => { if (w.excludeFromCapture) \
+                        w.excludeFromCapture = false; });";
+            std::fs::write(&path, code).unwrap();
+            let call = |object: &str, method: &str, argument: Option<&str>| {
+                let mut c = std::process::Command::new("gdbus");
+                c.args(["call", "--session", "--dest", "org.kde.KWin", "--object-path", object]);
+                let out = c.args(["--method", method]).args(argument).output().unwrap();
+                String::from_utf8_lossy(&out.stdout).into_owned()
+            };
+            let id = call("/Scripting", "org.kde.kwin.Scripting.loadScript", path.to_str());
+            let id: String = id.chars().filter(char::is_ascii_digit).collect();
+            call(&format!("/Scripting/Script{id}"), "org.kde.kwin.Script.run", None);
+            sleep(ms(200));
+        }
+
+        /// The outline of a mark, from its colour in a picture.
+        fn mark(&self) -> Option<Rect> {
+            let shot = self.desk.capture(CaptureArea::FullDesktop).ok()?;
+            let scale = f64::from(shot.width) / f64::from(shot.area.w);
+            let near = |p: &[u8; 3]| p[0] > 245 && (175..195).contains(&p[1]) && p[2] < 75;
+            let bar = self.bar().map(|b| b.bounds);
+            let width = shot.width.cast_signed();
+            let in_bar = |i: usize| {
+                let i = i32::try_from(i).unwrap_or(0);
+                let to = |v: i32| (f64::from(v) / scale) as i32;
+                bar.is_some_and(|b| b.contains(Point::new(to(i % width), to(i / width))))
+            };
+            let pixels = shot.rgb.as_chunks::<3>().0.iter().enumerate();
+            let pixels = pixels.filter(|(i, p)| near(p) && !in_bar(*i));
+            // Only the long lines of a box. Pages have small yellow things too.
+            let mut lines = std::collections::BTreeMap::<i32, Vec<i32>>::new();
+            for (i, _) in pixels {
+                let i = i32::try_from(i).ok()?;
+                lines.entry(i / width).or_default().push(i % width);
+            }
+            lines.retain(|_, xs| xs.len() > 150);
+            let (top, bottom) = (lines.first_key_value()?.0, lines.last_key_value()?.0 + 1);
+            let left = lines.values().filter_map(|xs| xs.first()).min()?;
+            let right = lines.values().filter_map(|xs| xs.last()).max()? + 1;
+            let logical = |v: i32| (f64::from(v) / scale).round() as i32;
+            let (x, y) = (logical(*left), logical(*top));
+            Some(Rect::new(x, y, logical(right) - x, logical(bottom) - y))
+        }
+
+        /// Comes from the side, like a hand.
+        fn click_at(&self, p: Point) {
+            for i in (0..=12).rev() {
+                let on_the_way = Point::new(p.x - i * 7, p.y + i * 5);
+                self.desk.send(&InputEvent::Move(on_the_way)).unwrap();
+                sleep(ms(16));
+            }
+            sleep(ms(150));
+            let click = [InputEvent::Press(Button::Left), InputEvent::Release(Button::Left)];
+            self.desk.send_all(&click).unwrap();
+        }
+
+        /// Opens the bar and types, while a task runs.
+        fn type_in_bar(&self, text: &str) -> Check {
+            self.keys("ctrl+alt+space");
+            want(until(2_000, || self.is_front("updraft-desktop")), "the bar has no focus")?;
+            sleep(ms(30));
+            let text: Vec<_> = text.chars().map(InputEvent::Char).collect();
+            self.desk.send_all(&text).map_err(|e| e.to_string())?;
+            sleep(ms(100));
+            self.keys("enter");
+            Ok(())
+        }
+
+        fn bar_says(&self, wanted: &[&str]) -> Check {
+            self.keys("ctrl+alt+space");
+            want(until(2_000, || self.is_front("updraft-desktop")), "the bar has no focus")?;
+            let mut names: Vec<String> = Vec::new();
+            let all = until(1_500, || {
+                let elements = self.desk.read_tree(ms(900)).map(|t| t.elements).unwrap_or_default();
+                names = elements.into_iter().map(|e| e.name).collect();
+                wanted.iter().all(|w| names.iter().any(|n| n.contains(w)))
+            });
+            self.keys("escape");
+            want(all, format!("the bar shows {names:?}"))
+        }
+
         pub fn run(mut self, part: &str) -> bool {
             match part {
+                "model" => self.model(),
                 "edit" => self.edit(),
                 "view" => self.view(),
                 "control" => self.control(),
