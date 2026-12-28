@@ -15,9 +15,15 @@ mkdir -p "$work/home/.config" "$work/home/.local/share/applications"
 export APP=io.github.lawliet2004.updraft
 # KWin tells about Ctrl, Alt and Meta only to the program in this entry.
 program=${UPDRAFT_LAB_PROGRAM:-$(command -v "$1")}
-printf '[Desktop Entry]\nType=Application\nName=Updraft\nExec=%s\nX-KDE-Wayland-Interfaces=org_kde_kwin_keystate\n' \
-    "$(realpath "$program")" \
-    >"$work/home/.local/share/applications/$APP.desktop"
+if [ -n "${UPDRAFT_LAB_PACKAGE:-}" ]; then
+    # An unpacked package brings its own entries, and they are part of the test.
+    export PATH="$UPDRAFT_LAB_PACKAGE/usr/bin:$PATH"
+    cp "$UPDRAFT_LAB_PACKAGE"/usr/share/applications/*.desktop "$work/home/.local/share/applications/"
+else
+    printf '[Desktop Entry]\nType=Application\nName=Updraft\nExec=%s\nX-KDE-Wayland-Interfaces=org_kde_kwin_keystate\n' \
+        "$(realpath "$program")" \
+        >"$work/home/.local/share/applications/$APP.desktop"
+fi
 printf '[Compositing]\nLatencyPolicy=Low\n' >"$work/home/.config/kwinrc"
 export UPDRAFT_LAB="$work"
 cat >"$work/start.sh" <<'START'

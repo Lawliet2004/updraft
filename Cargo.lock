@@ -5641,6 +5641,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "gtk",
+ "libloading 0.8.9",
  "serde",
  "serde_json",
  "tauri",

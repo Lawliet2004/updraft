@@ -1,0 +1,10 @@
+# The desktop portal looks for an entry with exactly this file name. The one in
+# the menu is named by the build tool.
+[Desktop Entry]
+Type=Application
+Name=Updraft
+Exec=updraft-desktop
+Icon=updraft-desktop
+Terminal=false
+NoDisplay=true
+X-KDE-Wayland-Interfaces=org_kde_kwin_keystate

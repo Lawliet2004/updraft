@@ -43,6 +43,7 @@ updraft-platform-windows.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"
+libloading = "0.8"
 updraft-platform-linux.workspace = true
 
 [dev-dependencies]
