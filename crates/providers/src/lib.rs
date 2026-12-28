@@ -11,7 +11,7 @@ mod sse;
 mod types;
 mod ws;
 
-pub use capabilities::{Capabilities, Feature};
+pub use capabilities::{Capabilities, Feature, KEY_FEATURES, PLAN_FEATURES};
 pub use error::{ErrorKind, ProviderError};
 pub use events::{Decoder, StreamEvent, Usage};
 pub use openai::OpenAi;

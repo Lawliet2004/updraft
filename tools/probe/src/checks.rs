@@ -31,6 +31,10 @@ struct Run {
 #[derive(Serialize)]
 struct Verdict {
     works: bool,
+    /// The server said no. Other failures, such as a bad connection, do not
+    /// show whether something is possible.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    refused: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     detail: Option<String>,
 }
@@ -38,6 +42,9 @@ struct Verdict {
 fn verdict<T>(result: &Result<T, ProviderError>) -> Verdict {
     Verdict {
         works: result.is_ok(),
+        refused: result.as_ref().is_err_and(|e| {
+            matches!(e.kind, ErrorKind::BadRequest | ErrorKind::Unsupported { .. })
+        }),
         detail: result.as_ref().err().map(|e| match &e.code {
             Some(code) => format!("{code}: {e}"),
             None => e.to_string(),
@@ -167,7 +174,37 @@ fn save(out: &Path, report: &Value) -> Result<()> {
     Ok(())
 }
 
-pub async fn run(p: &OpenAi, route: &str, wanted: Vec<String>, out: &Path) -> Result<()> {
+/// What the app may rely on. A feature must work with every tested model. One
+/// without a clear result is left out, which means "not tested".
+fn features(models: &Value) -> BTreeMap<Feature, bool> {
+    let tests = [
+        (Feature::Images, "image"),
+        (Feature::OriginalDetail, "image_original"),
+        (Feature::WebSocket, "websocket"),
+        (Feature::Steering, "steer"),
+        (Feature::FastTier, "service_tier_priority"),
+        (Feature::EncryptedReasoning, "encrypted_reasoning"),
+    ];
+    let models: Vec<&Value> = models.as_object().into_iter().flat_map(|m| m.values()).collect();
+    let mut known = BTreeMap::new();
+    for (feature, name) in tests {
+        if models.iter().any(|m| m[name]["refused"] == true) {
+            known.insert(feature, false);
+        } else if !models.is_empty() && models.iter().all(|m| m[name]["works"] == true) {
+            known.insert(feature, true);
+        }
+    }
+    known
+}
+
+/// `features_file` is where the app looks for the result.
+pub async fn run(
+    p: &OpenAi,
+    route: &str,
+    wanted: Vec<String>,
+    out: &Path,
+    features_file: &Path,
+) -> Result<()> {
     let mut all = load(out);
     let mut report = json!({ "os": std::env::consts::OS });
     let models = choose(p, wanted, &mut report).await?;
@@ -180,6 +217,8 @@ pub async fn run(p: &OpenAi, route: &str, wanted: Vec<String>, out: &Path) -> Re
         stopped = stopped.or(error);
     }
     report["complete"] = json!(stopped.is_none());
+    let known = features(&report["models"]);
+    updraft_core::config::write_atomic(features_file, &serde_json::to_vec(&known)?)?;
     if let Some(old) = all[route].get("latency") {
         report["latency"] = old.clone();
     }
@@ -287,17 +326,29 @@ async fn steer(p: &OpenAi, model: &str) -> Result<(), ProviderError> {
     let cancel = CancellationToken::new();
     let mut events = p.stream_ws(b, cancel.clone()).await?;
     p.capabilities().record(Feature::Steering, true);
-    let mut asked = None;
-    while let Some(event) = events.next().await {
-        if matches!(event?, StreamEvent::TextDelta { .. }) && asked.is_none() {
-            asked = Some(p.steer("Stop counting. Reply only with the word done.").await);
-            break;
+    let (mut asked, mut text) = (false, String::new());
+    let read = async {
+        while let Some(event) = events.next().await {
+            if let StreamEvent::TextDelta { delta } = event? {
+                text.push_str(&delta);
+                if !std::mem::replace(&mut asked, true) {
+                    p.steer("Stop counting. Reply only with the word done.").await?;
+                }
+            }
         }
-    }
+        Ok(())
+    };
+    let result = tokio::time::timeout(Duration::from_secs(40), read).await;
     cancel.cancel();
-    asked.unwrap_or_else(|| {
-        Err(ProviderError::new(ErrorKind::Failed, "the answer ended before steering was sent"))
-    })
+    result
+        .unwrap_or_else(|_| Err(ProviderError::new(ErrorKind::Failed, "no end in 40 seconds")))?;
+    // Sending it is not enough. The model must have followed it.
+    let text = text.to_lowercase();
+    if text.contains("done") && !text.contains("two hundred") {
+        Ok(())
+    } else {
+        Err(ProviderError::new(ErrorKind::Failed, "it was sent, but the model did not follow it"))
+    }
 }
 
 pub async fn bench(
@@ -385,5 +436,21 @@ mod tests {
         let times = (1..=20).map(Duration::from_millis).collect();
         assert_eq!(percentiles(times), json!({"p50": 10, "p95": 19}));
         assert_eq!(percentiles(Vec::new()), json!({"p50": null, "p95": null}));
+    }
+
+    #[test]
+    fn the_app_relies_only_on_clear_results() {
+        let models = json!({
+            "luna": {"image": {"works": true}, "websocket": {"works": true},
+                     "steer": {"works": true}, "image_original": {"works": false}},
+            "terra": {"image": {"works": true}, "websocket": {"works": false, "refused": true},
+                      "steer": {"works": false}},
+        });
+        let known = features(&models);
+        assert_eq!(
+            known,
+            [(Feature::Images, true), (Feature::WebSocket, false)].into_iter().collect()
+        );
+        assert!(features(&json!({})).is_empty());
     }
 }

@@ -16,6 +16,10 @@ pub enum Feature {
     EncryptedReasoning,
 }
 
+/// Files in the data folder where the probe and the app keep what they learned.
+pub const PLAN_FEATURES: &str = "features-plan.json";
+pub const KEY_FEATURES: &str = "features-key.json";
+
 /// What this account can really do. A feature that is not listed was never
 /// tested, which is different from "no".
 #[derive(Debug, Default)]

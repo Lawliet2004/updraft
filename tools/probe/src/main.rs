@@ -7,7 +7,9 @@ use std::{path::PathBuf, process::ExitCode, sync::Arc};
 use clap::{Parser, Subcommand, ValueEnum};
 use updraft_auth::{AuthManager, Secret, SignOut, store::Protection};
 use updraft_core::paths::data_dir;
-use updraft_providers::{Capabilities, ModelProvider, OpenAi, SpendMeter};
+use updraft_providers::{
+    Capabilities, KEY_FEATURES, ModelProvider, OpenAi, PLAN_FEATURES, SpendMeter,
+};
 
 type Result<T, E = Box<dyn std::error::Error>> = std::result::Result<T, E>;
 
@@ -130,7 +132,11 @@ async fn run(command: Command) -> Result<()> {
         }
         Command::Run { options } => {
             let (p, name) = (provider(options.route, auth)?, options.route.name());
-            checks::run(&p, name, options.models, &options.out).await
+            let file = dir.join(match options.route {
+                Route::Plan => PLAN_FEATURES,
+                Route::ApiKey => KEY_FEATURES,
+            });
+            checks::run(&p, name, options.models, &options.out, &file).await
         }
         Command::Bench { options, runs, efforts } => {
             let (p, name) = (provider(options.route, auth)?, options.route.name());

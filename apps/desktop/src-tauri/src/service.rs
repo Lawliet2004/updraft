@@ -17,7 +17,10 @@ use updraft_core::{
 };
 use updraft_platform::{Chord, Signal};
 use updraft_policy::Policy;
-use updraft_providers::{Capabilities, Feature, ModelInfo, ModelProvider, OpenAi, SpendMeter};
+use updraft_providers::{
+    Capabilities, Feature, KEY_FEATURES, ModelInfo, ModelProvider, OpenAi, PLAN_FEATURES,
+    SpendMeter,
+};
 
 use crate::{
     history::{Entry, History, Recorder},
@@ -288,8 +291,8 @@ impl Service {
 
     fn features_file(&self, provider: &ProviderChoice) -> PathBuf {
         self.dir.join(match provider {
-            ProviderChoice::ChatGptPlan => "features-plan.json",
-            ProviderChoice::OpenAiKey => "features-key.json",
+            ProviderChoice::ChatGptPlan => PLAN_FEATURES,
+            ProviderChoice::OpenAiKey => KEY_FEATURES,
             ProviderChoice::OpenAiCompatible { .. } => "features-other.json",
         })
     }
@@ -321,7 +324,7 @@ impl Service {
         {
             self.refresh_models().await?;
         }
-        pick_models(&known().unwrap_or_default(), choice).ok_or_else(|| {
+        Models::pick(&known().unwrap_or_default(), choice).ok_or_else(|| {
             problem(
                 "models",
                 "Neither Luna nor Terra is available here. Choose a model in settings.",
@@ -531,25 +534,6 @@ fn key_name(provider: &ProviderChoice) -> Option<String> {
         ProviderChoice::OpenAiKey => Some("openai".into()),
         ProviderChoice::OpenAiCompatible { base_url } => Some(format!("server {base_url}")),
     }
-}
-
-fn pick_models(list: &[ModelInfo], choice: &ModelChoice) -> Option<Models> {
-    if let ModelChoice::Specific { slug } = choice {
-        return Some(Models::same(slug));
-    }
-    let find = |exact: &str, family: &str| {
-        list.iter()
-            .find(|m| m.slug == exact)
-            .or_else(|| list.iter().find(|m| m.slug.contains(family)))
-            .map(|m| m.slug.clone())
-    };
-    let fast = find("gpt-6-luna", "luna");
-    let best = find("gpt-6.1-terra", "terra");
-    Some(Models {
-        fast: fast.clone().or_else(|| best.clone())?,
-        best: best.or(fast)?,
-        ..Models::same("")
-    })
 }
 
 fn check_settings(s: &Settings) -> Result<(), String> {
