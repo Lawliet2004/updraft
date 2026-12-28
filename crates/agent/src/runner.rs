@@ -43,8 +43,6 @@ const QUIET: Duration = Duration::from_millis(80);
 const SETTLE_LIMIT: Duration = Duration::from_millis(1500);
 /// How long a visible loading indicator may extend the wait.
 const LOADING_LIMIT: Duration = Duration::from_secs(15);
-/// Below this many controls the tree says too little, so a picture is added.
-const SPARSE: usize = 4;
 
 pub(crate) struct Runner {
     shared: Arc<Shared>,
@@ -353,7 +351,7 @@ impl Runner {
     ) -> Result<Vec<Value>, End> {
         let Some(now) = self.latest.clone() else { return Err(End::Stopped) };
         let mut text = now.text(previous, self.now_ms(), reason, limit);
-        let sparse = now.interactive_count() < SPARSE && !now.tree.window.app.is_empty();
+        let sparse = now.is_poor() && !now.tree.window.app.is_empty();
         let images_work =
             self.shared.deps.provider.capabilities().get(Feature::Images) != Some(false);
         let mut parts = Vec::new();

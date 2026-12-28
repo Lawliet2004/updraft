@@ -4,7 +4,7 @@
 use std::{collections::HashMap, fmt::Write};
 
 use updraft_core::{ElementId, Point, Rect, SnapshotId};
-use updraft_platform::{Element, UiTree};
+use updraft_platform::{Element, Role, UiTree};
 
 /// How many elements the model sees unless it asks for more.
 pub const ELEMENT_LIMIT: usize = 120;
@@ -39,8 +39,19 @@ impl Snapshot {
             .min_by_key(|e| i64::from(e.bounds.w) * i64::from(e.bounds.h))
     }
 
-    pub fn interactive_count(&self) -> usize {
-        self.tree.elements.iter().filter(|e| e.role.is_interactive()).count()
+    /// The elements say too little about what can be seen, so a picture has to
+    /// help. Of a browser only the page counts: its own bars are always there.
+    pub fn is_poor(&self) -> bool {
+        const CONTROLS: usize = 4;
+        const LETTERS: usize = 400;
+        let all = &self.tree.elements;
+        let page = all.iter().find(|e| e.role == Role::Document && e.value.is_none());
+        let inside = |e: &&Element| {
+            page.is_none_or(|p| e.key != p.key && p.bounds.contains(e.bounds.center()))
+        };
+        let controls = all.iter().filter(inside).filter(|e| e.role.is_interactive()).count();
+        let words = all.iter().filter(inside).filter(|e| e.role == Role::Text);
+        controls < CONTROLS && words.map(|e| e.name.len()).sum::<usize>() < LETTERS
     }
 
     /// `at_ms` is time since the task began.
@@ -193,7 +204,7 @@ fn quote(s: &str, max: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use updraft_platform::{Role, WindowInfo};
+    use updraft_platform::WindowInfo;
 
     use super::*;
 
@@ -229,6 +240,20 @@ mod tests {
             changes: 0,
             allowed: true,
         }
+    }
+
+    #[test]
+    fn the_bars_of_a_browser_do_not_make_a_page_rich() {
+        let bars = (0..9).map(|i| el(&format!("bar{i}"), Role::Button, "Tool", i));
+        let mut page = el("page", Role::Document, "Drawing", 100);
+        (page.bounds, page.value) = (Rect::new(0, 100, 1000, 900), None);
+        let mut s = snap(1, bars.chain([page]).collect());
+        assert!(s.is_poor());
+        s.tree.elements.push(el("text", Role::Text, &"word ".repeat(100), 300));
+        assert!(!s.is_poor(), "an article can be read without a picture");
+        s.tree.elements.pop();
+        s.tree.elements.extend((0..4).map(|i| el(&format!("b{i}"), Role::Button, "Go", 200 + i)));
+        assert!(!s.is_poor());
     }
 
     #[test]
