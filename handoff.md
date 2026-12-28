@@ -40,9 +40,8 @@ Windows: the code compiles, and nothing has run there.
 4. Firefox, Electron and GTK apps, two monitors. Then GNOME and X11.
 
 ## Needs a decision from the owner
-- Push to GitHub, and public or private? Nothing has been pushed. The app links
-  to `github.com/Lawliet2004/updraft`, which does not exist yet.
-- A real name instead of "Updraft".
+- A real name instead of "Updraft". The app links to
+  `github.com/Lawliet2004/updraft`, so a new name changes that link too.
 
 ## Known problems
 - The API-key route and other servers were never tried against a real one.
