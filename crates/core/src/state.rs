@@ -128,11 +128,11 @@ pub const fn next(state: State, trigger: Trigger) -> Option<State> {
         // `Acting -> Thinking` covers a batch dropped because a target went stale.
         (S::Acting | S::Verifying | S::WaitingForApp, T::Checked) => S::Thinking,
 
-        (
-            S::Thinking | S::Acting | S::Verifying | S::WaitingForApp | S::NeedsApproval,
-            T::UserInput,
-        ) => S::UserControl,
-        (S::UserControl | S::Paused, T::Resume) => S::Thinking,
+        // Not while an approval is open: the user needs the mouse to answer it,
+        // and no input can be sent in that state anyway.
+        (S::Thinking | S::Acting | S::Verifying | S::WaitingForApp, T::UserInput) => S::UserControl,
+        // A new instruction is as explicit as pressing "continue".
+        (S::UserControl, T::Submit) | (S::UserControl | S::Paused, T::Resume) => S::Thinking,
 
         (
             S::Thinking
@@ -237,10 +237,10 @@ mod tests {
         (S::WaitingForApp, T::Fail, S::Failed),
         (S::NeedsApproval, T::Approved, S::Acting),
         (S::NeedsApproval, T::Refused, S::Thinking),
-        (S::NeedsApproval, T::UserInput, S::UserControl),
         (S::NeedsApproval, T::Pause, S::Paused),
         (S::NeedsApproval, T::Fail, S::Failed),
         (S::UserControl, T::Resume, S::Thinking),
+        (S::UserControl, T::Submit, S::Thinking),
         (S::UserControl, T::Pause, S::Paused),
         (S::UserControl, T::Fail, S::Failed),
         (S::Paused, T::Submit, S::Thinking),
@@ -272,7 +272,7 @@ mod tests {
     fn only_an_explicit_choice_leaves_user_control_for_work() {
         for trigger in T::ALL {
             if next(S::UserControl, trigger).is_some_and(S::is_running) {
-                assert_eq!(trigger, T::Resume);
+                assert!(matches!(trigger, T::Resume | T::Submit));
             }
         }
     }
