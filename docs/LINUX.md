@@ -8,7 +8,8 @@ starts, says so, and controls nothing.
 
 ```
 sudo apt install libwebkit2gtk-4.1-dev librsvg2-dev libasound2-dev \
-    libpipewire-0.3-dev libclang-dev libgtk-layer-shell-dev
+    libpipewire-0.3-dev libclang-dev libgtk-layer-shell-dev \
+    libayatana-appindicator3-dev
 tools/speech-libs.sh
 cd apps/desktop && npm ci && npx tauri build --bundles deb
 sudo apt install ../../target/release/bundle/deb/Updraft_*.deb

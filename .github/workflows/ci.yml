@@ -47,7 +47,7 @@ jobs:
           cache-dependency-path: apps/desktop/package-lock.json
       - name: System libraries for the app
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libasound2-dev libpipewire-0.3-dev libclang-dev libgtk-layer-shell-dev
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libasound2-dev libpipewire-0.3-dev libclang-dev libgtk-layer-shell-dev libayatana-appindicator3-dev
       - name: Interface
         working-directory: apps/desktop
         run: npm ci && npm run lint && npm run build && npm test
