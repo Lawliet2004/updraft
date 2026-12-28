@@ -40,6 +40,7 @@ linux() {
 ui() {
     cd apps/desktop || return 1
     [ -d node_modules ] || npm ci --no-fund --no-audit || return 1
+    ../../tools/licences.py --check || return 1
     npx tsc --noEmit && npm run -s lint && npx vitest run
 }
 
