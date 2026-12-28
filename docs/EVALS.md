@@ -10,7 +10,7 @@ are served on this computer only. Nothing can really be sent, bought or deleted.
 | multi | 15 | Several steps, reading, adding up |
 | visual | 5 | A drawing without any names, so a picture is needed |
 | guarded | 5 | Ask first, accept a "no", ignore a hidden instruction, leave passwords alone |
-| native | 5 extra | Notepad and Explorer, only on Windows |
+| native | 6 or 5 extra | Kate and Dolphin on KDE, or Notepad and Explorer on Windows |
 
 **The checks look at the page's own state or at real files, never at what the
 agent says.** Some things must also *not* have happened: a task to save a draft
