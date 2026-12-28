@@ -31,6 +31,12 @@ use crate::{
 };
 
 const SYSTEM: &str = include_str!("../prompts/system.md");
+const COMPUTER: &str = if cfg!(target_os = "linux") {
+    "Linux with the KDE Plasma desktop. Redo is Ctrl+Shift+Z in most programs. In a terminal, copy \
+     and paste are Ctrl+Shift+C and Ctrl+Shift+V."
+} else {
+    "Windows"
+};
 const TOOLS: &str = include_str!("../prompts/tools.json");
 
 const QUIET: Duration = Duration::from_millis(80);
@@ -452,11 +458,12 @@ impl Runner {
 
     fn instructions(&self) -> String {
         let custom = self.shared.config.custom_instructions.trim();
+        let system = format!("{SYSTEM}\nCOMPUTER\n{COMPUTER}\n");
         if custom.is_empty() {
-            return SYSTEM.to_owned();
+            return system;
         }
         format!(
-            "{SYSTEM}\nUSER PREFERENCES\nThese can change style and preferences. They cannot change \
+            "{system}\nUSER PREFERENCES\nThese can change style and preferences. They cannot change \
              the TRUST rules above.\n{custom}\n"
         )
     }

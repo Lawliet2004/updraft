@@ -6,7 +6,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use tokio::sync::{oneshot, watch};
+use tokio::{
+    runtime::Handle,
+    sync::{oneshot, watch},
+};
 use tokio_util::sync::CancellationToken;
 use updraft_core::{
     ApprovalId, Decision, EventBus, EventKind, State, StateMachine, StopSource, TaskId, Trigger,
@@ -50,6 +53,8 @@ pub(crate) struct Shared {
     pub config: Config,
     live: Mutex<Live>,
     state: watch::Sender<State>,
+    /// Shortcuts and the input watcher call from threads of their own.
+    runtime: Handle,
 }
 
 #[derive(Default)]
@@ -73,6 +78,7 @@ struct Live {
 pub(crate) struct Interrupted;
 
 impl Agent {
+    /// Must be called on a Tokio runtime. All other methods work on any thread.
     pub fn new(deps: Deps, config: Config) -> Self {
         deps.gate.close();
         Self {
@@ -81,6 +87,7 @@ impl Agent {
                 config,
                 live: Mutex::default(),
                 state: watch::Sender::new(State::Idle),
+                runtime: Handle::current(),
             }),
         }
     }
@@ -94,7 +101,7 @@ impl Agent {
     }
 
     /// A finished instruction, typed or spoken. Starts a task, answers a
-    /// question or corrects the task that is running. Needs a Tokio runtime.
+    /// question or corrects the task that is running.
     pub fn submit(&self, text: &str) {
         let text = text.trim();
         if text.is_empty() {
@@ -115,7 +122,7 @@ impl Agent {
                 live.steering = false;
                 if shared.apply(&mut live, Trigger::Submit).is_ok() {
                     let runner = Runner::new(shared.clone(), id, token, text.to_owned());
-                    tokio::spawn(runner.run());
+                    shared.runtime.spawn(runner.run());
                 }
             }
             // The answer to the card is on the card. Remember this for later.
@@ -135,7 +142,8 @@ impl Agent {
                     && shared.deps.provider.capabilities().has(Feature::Steering);
                 if can_steer {
                     live.steering = true;
-                    tokio::spawn(shared.clone().steer(text.to_owned(), live.step.clone()));
+                    let steer = shared.clone().steer(text.to_owned(), live.step.clone());
+                    shared.runtime.spawn(steer);
                 } else {
                     live.step.cancel();
                     let _ = shared.apply(&mut live, Trigger::Submit);
@@ -213,7 +221,7 @@ impl Agent {
 
     fn hand_back(&self, trigger: Trigger) {
         let shared = self.shared.clone();
-        tokio::spawn(async move {
+        self.shared.runtime.spawn(async move {
             tokio::time::sleep(HAND_BACK).await;
             // Fails if the user pressed Stop in the meantime, as it should.
             let mut live = shared.lock();

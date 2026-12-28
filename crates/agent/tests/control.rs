@@ -140,7 +140,9 @@ async fn taking_over_flushes_everything_and_never_resumes_alone() {
     tokio::time::sleep(Duration::from_millis(700)).await;
     assert_eq!(r.agent.state(), State::UserControl, "it must not take control back");
     assert_eq!(r.desktop.world().events.len(), sent);
-    r.agent.resume();
+    // Shortcuts arrive on a thread that has no runtime.
+    let agent = r.agent.clone();
+    std::thread::spawn(move || agent.resume()).join().unwrap();
     assert_eq!(r.end().await.0, Status::Done);
     let told = r.request(1);
     assert!(told.contains("do not repeat") && told.contains("Settings"), "{told}");

@@ -4,6 +4,9 @@
 
 use crate::action::{Action, Direction};
 
+/// KDE and GNOME programs do not know Ctrl+Y.
+const REDO: &str = if cfg!(target_os = "linux") { "ctrl+shift+z" } else { "ctrl+y" };
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LocalCommand {
     Stop,
@@ -14,10 +17,14 @@ pub enum LocalCommand {
 pub fn parse(input: &str) -> Option<LocalCommand> {
     let lower = input.trim().to_lowercase();
     let mut text = lower.trim_end_matches(['.', '!', '?', '।', ' ']);
-    for filler in ["please ", "now ", "ok ", "okay "] {
-        text = text.strip_prefix(filler).unwrap_or(text);
+    // Speech recognition writes "Okay, paste it, please."
+    let edge = [',', ' '];
+    for filler in ["please", "now", "ok", "okay"] {
+        let rest = text.strip_prefix(filler).filter(|r| r.starts_with(edge));
+        text = rest.unwrap_or(text).trim_start_matches(edge);
     }
-    let text = text.strip_suffix(" please").unwrap_or(text).trim();
+    let text = text.strip_suffix("please").filter(|r| r.ends_with(edge)).unwrap_or(text);
+    let text = text.trim_end_matches(edge);
     let key = |k: &str| Some(LocalCommand::Run(vec![Action::Key { keys: k.into() }]));
     match text {
         "stop" | "cancel" | "stop it" | "stop that" | "থামো" | "रुको" | "रुकिए" =>
@@ -29,7 +36,7 @@ pub fn parse(input: &str) -> Option<LocalCommand> {
         "cut" | "cut that" | "cut this" => return key("ctrl+x"),
         "paste" | "paste that" | "paste it" | "paste here" => return key("ctrl+v"),
         "undo" | "undo that" => return key("ctrl+z"),
-        "redo" | "redo that" => return key("ctrl+y"),
+        "redo" | "redo that" => return key(REDO),
         "select all" | "select everything" => return key("ctrl+a"),
         "save" | "save it" | "save this" => return key("ctrl+s"),
         "new tab" | "open a new tab" => return key("ctrl+t"),
@@ -148,7 +155,9 @@ mod tests {
             ("cut", "ctrl+x"),
             ("paste", "ctrl+v"),
             ("undo", "ctrl+z"),
-            ("redo", "ctrl+y"),
+            ("redo", REDO),
+            ("Okay, paste it, please.", "ctrl+v"),
+            ("Please copy", "ctrl+c"),
             ("select all", "ctrl+a"),
             ("save", "ctrl+s"),
             ("new tab", "ctrl+t"),
@@ -202,6 +211,7 @@ mod tests {
             "scroll down 500",
             "open file:///etc/passwd",
             "save as report",
+            "please",
         ] {
             assert_eq!(parse(input), None, "{input}");
         }
