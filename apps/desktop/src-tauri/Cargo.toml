@@ -41,6 +41,10 @@ updraft-voice.workspace = true
 [target."cfg(windows)".dependencies]
 updraft-platform-windows.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"
+updraft-platform-linux.workspace = true
+
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
 tempfile.workspace = true

@@ -23,6 +23,10 @@ const SERVICE: &str = "org.kde.KWin";
 /// Held by the first copy of the app.
 const NAME: &str = "io.github.lawliet2004.updraft.Desktop";
 const SCRIPTING: (&str, &str, &str) = (SERVICE, "/Scripting", "org.kde.kwin.Scripting");
+/// Our bar and overlays have names that start like this.
+const PANEL: &str = "updraft-";
+/// Only drawings. Clicks go through to what is below.
+const OVERLAY: &str = "updraft-overlay";
 /// How long a new window may take to appear after an app was started.
 const NEW_WINDOW: Duration = Duration::from_secs(8);
 
@@ -32,6 +36,7 @@ pub(crate) struct Window {
     pub id: String,
     pub title: String,
     pub app: String,
+    pub class: String,
     pub pid: u32,
     /// With the title bar.
     pub frame: Rect,
@@ -161,6 +166,7 @@ impl Listener {
             .into_iter()
             .map(|r| Window {
                 handle: handle(&r.id),
+                class: r.class.clone(),
                 app: known
                     .get(&r.id)
                     .cloned()
@@ -172,7 +178,7 @@ impl Listener {
                 buffer: rect(r.buffer),
                 active: r.active,
                 popup: r.popup,
-                shell: r.shell,
+                shell: r.shell || (r.pid == me && r.class.starts_with(PANEL)),
                 ours: r.pid == me,
                 id: r.id,
             })
@@ -335,6 +341,24 @@ impl KWin {
         active
             .or_else(|| state.windows.iter().find(|w| Some(w.handle) == state.last_active))
             .cloned()
+    }
+
+    /// Like `active`, but only while no menu, panel or bar has the keyboard.
+    pub fn focused(&self) -> Option<Window> {
+        self.shared.state().windows.iter().find(|w| w.active && !w.shell && !w.popup).cloned()
+    }
+
+    /// The top window that gets a click there.
+    pub fn at(&self, p: Point) -> Option<Window> {
+        let state = self.shared.state();
+        let hit = |w: &&Window| w.frame.contains(p) && !(w.ours && w.class == OVERLAY);
+        state.windows.iter().rev().find(hit).cloned()
+    }
+
+    /// Gives the keyboard to one of our panels.
+    pub fn focus_panel(&self, bus: &Bus, class: &str) -> bool {
+        let panel = self.windows().into_iter().find(|w| w.ours && w.class == class);
+        panel.is_some_and(|w| activate(bus, &w.id))
     }
 
     pub fn focus(&self, bus: &Bus, window: u64) -> bool {

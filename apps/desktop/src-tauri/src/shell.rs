@@ -1,15 +1,20 @@
 //! The windows: the bar, one see-through overlay per monitor, and settings.
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::{
+    Arc, Mutex, PoisonError,
+    atomic::{AtomicBool, Ordering::Relaxed},
+};
 
 use tauri::{
     AppHandle, Emitter, Manager, Monitor, PhysicalPosition, Url, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, webview::NewWindowResponse,
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
-use updraft_core::{Rect, StopSource};
+use updraft_core::{Point, Rect, StopSource};
 
-use crate::{App, host, marks::Mark};
+#[cfg(target_os = "linux")]
+use crate::panel;
+use crate::{App, host::Host, marks::Mark};
 
 pub const BAR: &str = "bar";
 pub const SETTINGS: &str = "settings";
@@ -22,12 +27,21 @@ const CLOSE: f64 = 28.0;
 #[derive(Default)]
 pub struct Shell {
     previous: Mutex<Option<u64>>,
-    monitors: Mutex<Vec<(PhysicalPosition<i32>, tauri::PhysicalSize<u32>)>>,
+    monitors: Mutex<Vec<Area>>,
     marks: Mutex<Vec<Mark>>,
+    /// Where the bar is, if it is a panel.
+    place: Mutex<Option<Point>>,
+    dragging: AtomicBool,
 }
 
 fn locked<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The host, if the bar and the overlays are panels of the desktop.
+fn panels(app: &AppHandle) -> Option<Arc<Host>> {
+    let host = app.state::<App>().service.host.as_ref().ok()?.clone();
+    host.monitors().is_some().then_some(host)
 }
 
 /// Our pages are the only ones that our windows may ever show.
@@ -64,7 +78,13 @@ fn floating<'a>(
 }
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
-    floating(app, BAR).inner_size(BAR_WIDTH, BAR_HEIGHT).build()?;
+    let bar = floating(app, BAR).inner_size(BAR_WIDTH, BAR_HEIGHT).build()?;
+    #[cfg(target_os = "linux")]
+    if panels(app).is_some() {
+        #[expect(clippy::cast_possible_truncation, reason = "small numbers")]
+        panel::make_bar(&bar, BAR_WIDTH as i32, BAR_HEIGHT as i32);
+    }
+    drop(bar);
     cover_monitors(app)
 }
 
@@ -104,12 +124,33 @@ pub fn show_bar(app: &AppHandle) {
 
 pub fn focus_bar(app: &AppHandle) {
     let Some(bar) = bar(app) else { return };
-    if let Some(window) = host::front_window() {
-        *locked(&app.state::<App>().shell.previous) = Some(window);
+    let state = app.state::<App>();
+    if let Some(window) = state.service.host.as_ref().ok().and_then(|h| h.front()) {
+        *locked(&state.shell.previous) = Some(window);
+    }
+    // First of all, so that no letter is lost if the user types at once.
+    check("bar focus", bar.emit_to(BAR, "focus-input", ()));
+    #[cfg(target_os = "linux")]
+    if let Some(host) = panels(app) {
+        panel::keyboard(&bar, true);
+        tauri::async_runtime::spawn_blocking(move || {
+            let Some(linux) = &host.linux else { return };
+            // The desktop may not have seen yet that the bar takes the keyboard.
+            for _ in 0..6 {
+                linux.focus_panel(panel::BAR);
+                for _ in 0..10 {
+                    if host.front().is_none() {
+                        return;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+            }
+            tracing::warn!("the bar did not get the keyboard");
+        });
+        return;
     }
     check("bar focus", bar.set_focusable(true));
     check("bar focus", bar.set_focus());
-    check("bar focus", bar.emit_to(BAR, "focus-input", ()));
 }
 
 pub fn hide_bar(app: &AppHandle) {
@@ -123,17 +164,50 @@ pub fn hide_bar(app: &AppHandle) {
 /// app and not our bar.
 pub fn give_focus_back(app: &AppHandle) {
     let Some(bar) = bar(app) else { return };
+    #[cfg(target_os = "linux")]
+    if panels(app).is_some() {
+        panel::keyboard(&bar, false);
+    }
     check("bar focus", bar.set_focusable(false));
-    if let Some(window) = locked(&app.state::<App>().shell.previous).take()
-        && host::front_window().is_none()
-        && !host::focus_window(window)
+    let state = app.state::<App>();
+    let Ok(host) = &state.service.host else { return };
+    if let Some(window) = locked(&state.shell.previous).take()
+        && host.front().is_none()
+        && !host.focus(window)
     {
         tracing::info!("the previous window could not get the focus back");
     }
 }
 
+/// Puts the bar at a place on the desktop, or at the top centre.
+#[cfg(target_os = "linux")]
+fn place_panel(app: &AppHandle, bar: &WebviewWindow, host: &Host, at: Option<Point>) {
+    let monitors = host.monitors().unwrap_or_default();
+    let on = |p: Point| monitors.iter().find(|m| m.contains(p)).copied();
+    // A saved place can be on a monitor that is gone.
+    let kept = at.and_then(|p| on(Point::new(p.x + 40, p.y + 20)).map(|m| (m, p)));
+    let (monitor, p) = match kept {
+        Some(found) => found,
+        None => {
+            let here = host.cursor().and_then(on).or_else(|| monitors.first().copied());
+            let Some(m) = here else { return };
+            let scale = f64::from(app.state::<App>().service.settings().overlay.scale);
+            #[expect(clippy::cast_possible_truncation, reason = "a small number")]
+            let width = (BAR_WIDTH * scale) as i32;
+            (m, Point::new(m.x + (m.w - width) / 2, m.y + 16))
+        }
+    };
+    panel::place(bar, monitor, p.x - monitor.x, p.y - monitor.y);
+    *locked(&app.state::<App>().shell.place) = Some(p);
+}
+
 fn place_bar(app: &AppHandle, bar: &WebviewWindow) {
     let settings = app.state::<App>().service.settings().overlay;
+    #[cfg(target_os = "linux")]
+    if let Some(host) = panels(app) {
+        place_panel(app, bar, &host, settings.position.map(|(x, y)| Point::new(x, y)));
+        return;
+    }
     if let Some((x, y)) = settings.position
         && check("monitors", app.available_monitors())
             .is_some_and(|all| all.iter().any(|m| on_monitor(m, x + 40, y + 20)))
@@ -162,11 +236,54 @@ fn on_monitor(m: &Monitor, x: i32, y: i32) -> bool {
     inside(x, p.x, s.width) && inside(y, p.y, s.height)
 }
 
+/// A panel cannot be dragged by the desktop, so it follows the pointer itself.
+/// `x` and `y` say where in the page the user holds it. Returns false if the
+/// desktop can do it.
+#[cfg_attr(not(target_os = "linux"), expect(unused_variables, reason = "only panels need it"))]
+pub fn drag_bar(app: &AppHandle, x: f64, y: f64) -> bool {
+    #[cfg(target_os = "linux")]
+    if let (Some(host), Some(bar)) = (panels(app), bar(app)) {
+        let state = app.state::<App>();
+        #[expect(clippy::cast_possible_truncation, reason = "inside the small bar")]
+        let held = Point::new(x.round() as i32, y.round() as i32);
+        state.shell.dragging.store(true, Relaxed);
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let start = std::time::Instant::now();
+            let mut last = None;
+            // Not for ever, in case the end of the drag is never reported.
+            while app.state::<App>().shell.dragging.load(Relaxed) && start.elapsed().as_secs() < 60
+            {
+                let now = host.cursor();
+                if let Some(p) = now.filter(|_| now != last) {
+                    let to = Point::new(p.x - held.x, p.y - held.y);
+                    place_panel(&app, &bar, &host, Some(to));
+                    last = now;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(8)).await;
+            }
+        });
+        return true;
+    }
+    false
+}
+
+pub fn drop_bar(app: &AppHandle) {
+    app.state::<App>().shell.dragging.store(false, Relaxed);
+}
+
 /// The page knows how tall it is.
 pub fn resize_bar(app: &AppHandle, height: f64) {
     let scale = f64::from(app.state::<App>().service.settings().overlay.scale);
     if let Some(bar) = bar(app) {
         tracing::debug!("the bar is {height} high");
+        #[cfg(target_os = "linux")]
+        if panels(app).is_some() {
+            #[expect(clippy::cast_possible_truncation, reason = "small numbers")]
+            let (w, h) = ((BAR_WIDTH * scale) as i32, height.clamp(40.0, 900.0).ceil() as i32);
+            panel::resize(&bar, w, h);
+            return;
+        }
         let size = tauri::LogicalSize::new(BAR_WIDTH * scale, height.clamp(40.0, 900.0));
         check("bar size", bar.set_size(size));
     }
@@ -174,6 +291,9 @@ pub fn resize_bar(app: &AppHandle, height: f64) {
 
 /// The place where the user left the bar, if it was moved.
 pub fn bar_position(app: &AppHandle) -> Option<(i32, i32)> {
+    if panels(app).is_some() {
+        return locked(&app.state::<App>().shell.place).map(|p| (p.x, p.y));
+    }
     check("bar position", bar(app)?.outer_position()).map(|p| (p.x, p.y))
 }
 
@@ -197,14 +317,39 @@ pub fn open_settings(app: &AppHandle) {
 
 // ---- Overlays -------------------------------------------------------------
 
+type Area = (PhysicalPosition<i32>, tauri::PhysicalSize<u32>);
+
+fn monitors(app: &AppHandle) -> tauri::Result<Vec<Area>> {
+    if let Some(all) = panels(app).and_then(|h| h.monitors()) {
+        let area = |r: Rect| {
+            let size = (r.w.unsigned_abs(), r.h.unsigned_abs());
+            (PhysicalPosition::new(r.x, r.y), size.into())
+        };
+        return Ok(all.into_iter().map(area).collect());
+    }
+    Ok(app.available_monitors()?.iter().map(|m| (*m.position(), *m.size())).collect())
+}
+
+/// Where an overlay is, and how many desktop units one unit of its page is.
+pub fn overlay_place(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<(i32, i32, f64)> {
+    if panels(app).is_some() {
+        let index = window.label().strip_prefix("overlay-").and_then(|n| n.parse::<usize>().ok());
+        let state = app.state::<App>();
+        let all = locked(&state.shell.monitors);
+        let corner = index.and_then(|i| all.get(i)).map(|(p, _)| (p.x, p.y)).unwrap_or_default();
+        return Ok((corner.0, corner.1, 1.0));
+    }
+    let p = window.outer_position()?;
+    Ok((p.x, p.y, window.scale_factor()?))
+}
+
 /// One overlay per monitor, because each can have its own scale. Does nothing
 /// if the monitors are the same as before.
 pub fn cover_monitors(app: &AppHandle) -> tauri::Result<()> {
     if app.state::<App>().service.host.is_err() {
         return Ok(());
     }
-    let monitors = app.available_monitors()?;
-    let now: Vec<_> = monitors.iter().map(|m| (*m.position(), *m.size())).collect();
+    let now = monitors(app)?;
     let state = app.state::<App>();
     let shell = &state.shell;
     if *locked(&shell.monitors) == now {
@@ -222,6 +367,13 @@ pub fn cover_monitors(app: &AppHandle) -> tauri::Result<()> {
             Some(window) => window,
             None => floating(app, &label).build()?,
         };
+        #[cfg(target_os = "linux")]
+        if panels(app).is_some() {
+            let (w, h) = (size.width.cast_signed(), size.height.cast_signed());
+            panel::cover(&window, Rect::new(position.x, position.y, w, h));
+            window.show()?;
+            continue;
+        }
         window.set_position(*position)?;
         window.set_size(*size)?;
         if cfg!(target_os = "linux") {
@@ -258,16 +410,34 @@ async fn watch_close_buttons(app: &AppHandle) {
     loop {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         let marks = locked(&app.state::<App>().shell.marks).clone();
-        let target = check("cursor", app.cursor_position()).and_then(|p| {
-            app.webview_windows().into_iter().find_map(|(label, w)| {
-                label.strip_prefix("overlay-")?;
-                let scale = check("scale", w.scale_factor())?;
-                marks.iter().any(|m| on_close_button(m.area, scale, p.x, p.y)).then_some(label)
-            })
-        });
+        let target = match panels(app).and_then(|h| h.cursor()) {
+            Some(p) => {
+                let (x, y) = (f64::from(p.x), f64::from(p.y));
+                let hit = marks.iter().any(|m| on_close_button(m.area, 1.0, x, y));
+                let state = app.state::<App>();
+                let all = locked(&state.shell.monitors);
+                let on = all.iter().position(|(corner, size)| {
+                    let (w, h) = (size.width.cast_signed(), size.height.cast_signed());
+                    Rect::new(corner.x, corner.y, w, h).contains(p)
+                });
+                on.filter(|_| hit).map(|i| format!("overlay-{i}"))
+            }
+            None => check("cursor", app.cursor_position()).and_then(|p| {
+                app.webview_windows().into_iter().find_map(|(label, w)| {
+                    label.strip_prefix("overlay-")?;
+                    let scale = check("scale", w.scale_factor())?;
+                    marks.iter().any(|m| on_close_button(m.area, scale, p.x, p.y)).then_some(label)
+                })
+            }),
+        };
         if target != open {
             for (label, clickable) in [(&open, false), (&target, true)] {
                 if let Some(w) = label.as_ref().and_then(|l| app.get_webview_window(l)) {
+                    #[cfg(target_os = "linux")]
+                    if panels(app).is_some() {
+                        panel::catch_clicks(&w, clickable);
+                        continue;
+                    }
                     check("overlay", w.set_ignore_cursor_events(!clickable));
                 }
             }
@@ -287,50 +457,92 @@ fn on_close_button(area: Rect, scale: f64, x: f64, y: f64) -> bool {
 
 // ---- Shortcuts ------------------------------------------------------------
 
+type Run = fn(&AppHandle, ShortcutState);
+
 /// Returns the shortcuts that another program already uses.
 pub fn register_shortcuts(app: &AppHandle) -> Vec<String> {
-    let shortcuts = app.global_shortcut();
-    if let Err(e) = shortcuts.unregister_all() {
-        tracing::warn!("old shortcuts could not be removed: {e}");
-    }
-    let keys = app.state::<App>().service.settings().shortcuts;
-    let mut failed = Vec::new();
-    let mut taken = None;
-    let mut register = |keys: &str, run: fn(&AppHandle)| {
-        let result = shortcuts.on_shortcut(keys, move |app, _, event| {
-            if event.state == ShortcutState::Pressed {
-                run(app);
+    let settings = app.state::<App>().service.settings();
+    let keys = settings.shortcuts;
+    let mut all: Vec<(&str, &str, String, Run)> = vec![
+        ("open", "Open the bar", keys.open, |app, state| {
+            if state == ShortcutState::Pressed {
+                open_bar(app);
             }
-        });
-        if let Err(e) = result {
-            tracing::warn!("shortcut {keys}: {e}");
-            failed.push(keys.to_owned());
-        }
-    };
-    register(&keys.open, open_bar);
-    register(&keys.resume, |app| {
-        give_focus_back(app);
-        app.state::<App>().service.resume();
-    });
-    if app.state::<App>().service.settings().voice.enabled {
-        let talk = shortcuts.on_shortcut(keys.push_to_talk.as_str(), |app, _, event| {
+        }),
+        ("resume", "Let the agent continue", keys.resume, |app, state| {
+            if state == ShortcutState::Pressed {
+                give_focus_back(app);
+                app.state::<App>().service.resume();
+            }
+        }),
+    ];
+    if settings.voice.enabled {
+        all.push(("talk", "Hold to speak", keys.push_to_talk, |app, state| {
             let speech = &app.state::<App>().speech;
-            match event.state {
+            match state {
                 ShortcutState::Pressed => {
                     show_bar(app);
                     speech.press();
                 }
                 ShortcutState::Released => speech.release(),
             }
-        });
-        if let Err(e) = talk {
-            tracing::warn!("shortcut {}: {e}", keys.push_to_talk);
-            taken = Some(keys.push_to_talk.clone());
-        }
+        }));
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(linux) = panels(app).and_then(|h| h.linux.clone()) {
+        // The watcher of each task takes the stop key itself.
+        return register_with_kde(app, linux.shortcuts(), all);
     }
     // The input hook sees this key too. Two ways to stop are better than one.
-    register(&keys.stop, |app| app.state::<App>().service.stop(StopSource::GlobalKey));
-    failed.extend(taken);
+    all.push(("stop", "Stop the agent", keys.stop, |app, state| {
+        if state == ShortcutState::Pressed {
+            app.state::<App>().service.stop(StopSource::GlobalKey);
+        }
+    }));
+    let shortcuts = app.global_shortcut();
+    if let Err(e) = shortcuts.unregister_all() {
+        tracing::warn!("old shortcuts could not be removed: {e}");
+    }
+    let mut failed = Vec::new();
+    for (_, _, keys, run) in all {
+        let set = shortcuts.on_shortcut(keys.as_str(), move |app, _, event| run(app, event.state));
+        if let Err(e) = set {
+            tracing::warn!("shortcut {keys}: {e}");
+            failed.push(keys);
+        }
+    }
+    failed
+}
+
+#[cfg(target_os = "linux")]
+fn register_with_kde(
+    app: &AppHandle,
+    shortcuts: &updraft_platform_linux::Shortcuts,
+    all: Vec<(&str, &str, String, Run)>,
+) -> Vec<String> {
+    use updraft_platform_linux::Press;
+
+    for name in ["open", "resume", "talk"] {
+        shortcuts.remove(name);
+    }
+    let mut failed = Vec::new();
+    for (name, title, keys, run) in all {
+        let app = app.clone();
+        let set = keys.parse().map_err(|e| format!("{e}")).and_then(|chord| {
+            let run = move |press| {
+                let state = match press {
+                    Press::Down => ShortcutState::Pressed,
+                    Press::Up => ShortcutState::Released,
+                };
+                run(&app, state);
+            };
+            shortcuts.set(name, title, &chord, run).map_err(|e| e.to_string())
+        });
+        if let Err(e) = set {
+            tracing::warn!("shortcut {keys}: {e}");
+            failed.push(keys);
+        }
+    }
     failed
 }
 

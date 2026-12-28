@@ -15,6 +15,7 @@ const COMMANDS: &[&str] = &[
     "dismiss",
     "focus_bar",
     "resize_bar",
+    "drag_bar",
     "keep_bar_position",
     "open_settings",
     "save_settings",

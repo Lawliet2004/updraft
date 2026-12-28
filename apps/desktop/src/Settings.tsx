@@ -317,7 +317,7 @@ function Rules({ rules: current, save }: { rules: Record<string, AppRule>; save:
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="excel.exe or example.com"
+            placeholder="An app, like kate, or a site, like example.com"
           />
         </label>
         <button type="submit" disabled={!name.trim()}>

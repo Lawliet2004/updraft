@@ -58,7 +58,16 @@ pub async fn start(handle: &AppHandle, text: &str) -> Reply<()> {
     // Marks from an earlier answer are about an older screen.
     let _ = app.remove_marks.send(Remove::All);
     shell::give_focus_back(handle);
-    app.service.submit(text).await
+    let asks = !app.service.is_busy() && app.service.host.as_ref().is_ok_and(|h| h.will_ask());
+    let tell = |asking: bool| {
+        if asks && let Err(e) = handle.emit("asking", asking) {
+            tracing::warn!("the bar was not told about the system's question: {e}");
+        }
+    };
+    tell(true);
+    let result = app.service.submit(text).await;
+    tell(false);
+    result
 }
 
 // ---- Voice ----------------------------------------------------------------
@@ -138,9 +147,16 @@ pub fn resize_bar(handle: AppHandle, height: f64) {
     shell::resize_bar(&handle, height);
 }
 
+/// Returns false if the page has to ask the desktop to move the window.
+#[tauri::command]
+pub fn drag_bar(handle: AppHandle, x: f64, y: f64) -> bool {
+    shell::drag_bar(&handle, x, y)
+}
+
 /// Called after the user moved the bar.
 #[tauri::command]
 pub async fn keep_bar_position(handle: AppHandle, app: State<'_, App>) -> Reply<()> {
+    shell::drop_bar(&handle);
     let mut settings = app.service.settings();
     settings.overlay.position = shell::bar_position(&handle);
     app.service.save_settings(settings).await
@@ -248,8 +264,8 @@ pub struct Place {
 #[tauri::command]
 pub fn overlay_place(window: WebviewWindow) -> Reply<Place> {
     let bad = |e: tauri::Error| Problem { code: "window", text: e.to_string() };
-    let p = window.outer_position().map_err(bad)?;
-    Ok(Place { x: p.x, y: p.y, scale: window.scale_factor().map_err(bad)? })
+    let (x, y, scale) = shell::overlay_place(window.app_handle(), &window).map_err(bad)?;
+    Ok(Place { x, y, scale })
 }
 
 #[tauri::command]

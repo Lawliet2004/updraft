@@ -58,6 +58,7 @@ mod state {
     pub const SENSITIVE: u32 = 24;
     pub const SHOWING: u32 = 25;
 }
+const SCROLL_PANE: u32 = 49;
 const PASSWORD_TEXT: u32 = 40;
 const TABLE: u32 = 55;
 
@@ -67,7 +68,8 @@ fn role(number: u32, editable: bool) -> Role {
         7 | 130 => Role::CheckBox,
         11 => Role::ComboBox,
         12 | 40 | 52 | 76 | 77 | 79 => Role::Edit,
-        60 | 82 | 92..=96 => Role::Document,
+        60 => Role::Terminal,
+        82 | 92..=96 => Role::Document,
         61 if editable => Role::Edit,
         88 => Role::Link,
         13 | 32 => Role::ListItem,
@@ -399,6 +401,13 @@ impl Facts {
         let word = (state / 32) as usize;
         self.states.get(word).is_some_and(|w| w >> (state % 32) & 1 == 1)
     }
+
+    /// WebKit puts its pages into a few elements that never say that they can be
+    /// seen, although their only child can.
+    fn is_wrapper(&self) -> bool {
+        let silent = self.states.iter().all(|w| *w == 0);
+        self.children == 1 && (silent || self.role == SCROLL_PANE)
+    }
 }
 
 impl Walk {
@@ -444,13 +453,14 @@ impl Walk {
                 facts.push((top, f));
             }
         }
-        // The title is the best sign. Programs change it a moment later than
-        // KWin, so the active window is the next best.
-        let main = facts
-            .iter()
-            .position(|(_, f)| !f.name.is_empty() && front.title == f.name)
-            .or_else(|| facts.iter().position(|(_, f)| f.is(state::ACTIVE)))
-            .or_else(|| facts.iter().position(|(_, f)| f.is(state::SHOWING)));
+        // The title is the best sign, but two windows can have the same one, and
+        // programs change it a moment later than KWin.
+        let signs = |f: &Facts| {
+            let titled = !f.name.is_empty() && front.title == f.name;
+            [titled, fits(front, f), f.is(state::ACTIVE), f.is(state::SHOWING)]
+        };
+        let best = facts.iter().map(|(_, f)| signs(f)).max().filter(|s| s.contains(&true));
+        let main = best.and_then(|best| facts.iter().position(|(_, f)| signs(f) == best));
         let mut steps = Vec::new();
         for (i, (top, f)) in facts.into_iter().enumerate() {
             let window = if Some(i) == main {
@@ -513,7 +523,7 @@ impl Walk {
     /// we read are left out.
     async fn visit(&self, step: Step) -> Vec<Step> {
         let Ok(f) = self.facts(&step.at).await else { return Vec::new() };
-        if !f.is(state::SHOWING) {
+        if !f.is(state::SHOWING) && !f.is_wrapper() {
             return Vec::new();
         }
         let bounds = step.place.on_desktop(f.bounds);
@@ -526,7 +536,7 @@ impl Walk {
         let password = f.role == PASSWORD_TEXT;
         let editable = f.is(state::EDITABLE);
         let kind = role(f.role, editable);
-        if has_size {
+        if has_size && f.is(state::SHOWING) {
             let element = self.element(&step.at, &f, kind, password, bounds).await;
             lock(&self.found).push((step.order.clone(), element));
         }
@@ -685,6 +695,7 @@ mod tests {
             id: String::new(),
             title: String::new(),
             app: String::new(),
+            class: String::new(),
             pid: 1,
             frame: client,
             client,

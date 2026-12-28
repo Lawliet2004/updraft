@@ -13,7 +13,8 @@ trap 'rm -rf "${work:?}"' EXIT
 mkdir -m 700 "$work/run" "$work/home"
 mkdir -p "$work/home/.config" "$work/home/.local/share/applications"
 export APP=io.github.lawliet2004.updraft
-program=$(command -v "$1")
+# KWin tells about Ctrl, Alt and Meta only to the program in this entry.
+program=${UPDRAFT_LAB_PROGRAM:-$(command -v "$1")}
 printf '[Desktop Entry]\nType=Application\nName=Updraft\nExec=%s\nX-KDE-Wayland-Interfaces=org_kde_kwin_keystate\n' \
     "$(realpath "$program")" \
     >"$work/home/.local/share/applications/$APP.desktop"
@@ -38,13 +39,14 @@ gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
 background env QT_LOGGING_RULES="xdp-kde*=true" "$kde"
 pgrep -f "^$libexec/xdg-desktop-portal\$" -s 0 >/dev/null || background $libexec/xdg-desktop-portal
 sleep 0.6
+[ -n "${UPDRAFT_LAB_SCALE:-}" ] && kscreen-doctor "output.1.scale.$UPDRAFT_LAB_SCALE" >/dev/null 2>&1
 "$@" >"$UPDRAFT_LAB/out.log" 2>&1
 echo $? >"$UPDRAFT_LAB/code"
 kill "${pids[@]}" 2>/dev/null
 START
 chmod +x "$work/start.sh"
 printf '%q ' "$work/start.sh" "$@" >"$work/line"
-printf '#!/bin/sh\nexec %s\n' "$(cat "$work/line")" >"$work/session.sh"
+printf '#!/usr/bin/env bash\nexec %s\n' "$(cat "$work/line")" >"$work/session.sh"
 chmod +x "$work/session.sh"
 # The sound and video server must run before KWin. "policy" means that it only
 # connects streams, and never opens the real sound cards or cameras.

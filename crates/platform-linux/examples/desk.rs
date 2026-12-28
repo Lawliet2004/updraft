@@ -76,6 +76,16 @@ fn main() {
                 ];
                 println!("{:?} at {:?}", desk.send_all(&events), desk.cursor());
             }
+            "scroll" => {
+                let to = Point::new(number(), number());
+                println!("{:?}", desk.send_all(&[InputEvent::Move(to)]));
+                let notches = number();
+                for _ in 0..notches.abs() {
+                    let step = InputEvent::Scroll { dx: 0, dy: notches.signum() };
+                    println!("{:?}", desk.send_all(&[step]));
+                    std::thread::sleep(Duration::from_millis(8));
+                }
+            }
             "down" => println!("{:?}", desk.send(&InputEvent::Press(Button::Left))),
             "up" => println!("{:?}", desk.send(&InputEvent::Release(Button::Left))),
             "keydown" => {
@@ -83,6 +93,13 @@ fn main() {
             }
             "keyup" => {
                 println!("{:?}", desk.send(&InputEvent::KeyUp(updraft_platform::Key::Char('u'))))
+            }
+            "chord" => {
+                let chord: updraft_platform::Chord = rest.next().unwrap().parse().unwrap();
+                let keys: Vec<_> = chord.modifiers.iter().copied().chain([chord.key]).collect();
+                let down = keys.iter().map(|k| InputEvent::KeyDown(*k));
+                let up = keys.iter().rev().map(|k| InputEvent::KeyUp(*k));
+                println!("{:?}", desk.send_all(&down.chain(up).collect::<Vec<_>>()));
             }
             "type" => {
                 let keys: Vec<_> = rest.next().unwrap().chars().map(InputEvent::Char).collect();

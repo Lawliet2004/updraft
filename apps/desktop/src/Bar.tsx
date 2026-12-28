@@ -35,6 +35,8 @@ export function Bar() {
   const [text, setText] = useState("");
   const [open, setOpen] = useState(true);
   const [problem, setProblem] = useState<Problem | null>(null);
+  /** The desktop asks the user for the permission. */
+  const [asking, setAsking] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
 
@@ -57,6 +59,7 @@ export function Bar() {
   }, [view.state]);
 
   useListener("refused", setProblem as (problem: Problem) => void);
+  useListener("asking", setAsking as (asking: boolean) => void);
   // Replies are never read out while the microphone is always open: it would
   // take them for the user's words.
   const voice = overview?.settings.voice;
@@ -89,8 +92,17 @@ export function Bar() {
       <header
         onPointerDown={(e) => {
           if (e.button !== 0 || (e.target as Element).closest("button, input")) return;
-          getCurrentWindow().startDragging().then(api.keepBarPosition).catch(console.error);
+          e.currentTarget.setPointerCapture(e.pointerId);
+          const [x, y] = [e.clientX, e.clientY];
+          const move = async () => {
+            if (await api.dragBar(x, y)) return;
+            await getCurrentWindow().startDragging();
+            await api.keepBarPosition();
+          };
+          move().catch(console.error);
         }}
+        // Comes only where the app moves the bar itself.
+        onLostPointerCapture={() => void api.keepBarPosition().catch(console.error)}
       >
         <span className={`state ${view.state}`}>
           <Icon name={stateIcon[view.state]} />
@@ -179,6 +191,9 @@ export function Bar() {
         />
       )}
       {speech?.problem && <NoticeLine text={speech.problem} help="settings" />}
+      {asking && (
+        <NoticeLine text="Your desktop now asks whether Updraft may see the screen and use the mouse and the keyboard. Allow it to go on. You are asked only once, and you can take it back in the system settings." />
+      )}
       {problem && <ProblemLine problem={problem} />}
       {view.notice && <NoticeLine text={view.notice.text} help={view.notice.help} />}
       {view.approval && (
@@ -259,7 +274,7 @@ function ProblemLine({ problem }: { problem: Problem }) {
   );
 }
 
-function NoticeLine({ text, help }: { text: string; help: Help | null }) {
+function NoticeLine({ text, help }: { text: string; help?: Help | null }) {
   return (
     <section className="notice" role="alert">
       <p>

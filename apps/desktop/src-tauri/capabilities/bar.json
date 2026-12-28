@@ -17,6 +17,7 @@
     "allow-dismiss",
     "allow-focus-bar",
     "allow-resize-bar",
+    "allow-drag-bar",
     "allow-keep-bar-position",
     "allow-open-settings",
     "allow-sign-in",

@@ -36,21 +36,14 @@ pub struct Shortcuts(Arc<Inner>);
 
 struct Inner {
     bus: Bus,
-    /// Told apart from other copies of this app, such as a test.
-    component: String,
     actions: Arc<Mutex<HashMap<String, Action>>>,
     listening: Mutex<bool>,
 }
 
 impl Shortcuts {
-    pub(crate) fn new(bus: &Bus, part: &str) -> Self {
-        let component = if part.is_empty() { APP.into() } else { format!("{APP}-{part}") };
-        let inner = Inner {
-            bus: bus.clone(),
-            component,
-            actions: Arc::default(),
-            listening: Mutex::default(),
-        };
+    pub(crate) fn new(bus: &Bus) -> Self {
+        let inner =
+            Inner { bus: bus.clone(), actions: Arc::default(), listening: Mutex::default() };
         Self(Arc::new(inner))
     }
 
@@ -63,13 +56,13 @@ impl Shortcuts {
         action: impl Fn(Press) + Send + Sync + 'static,
     ) -> Result<(), PlatformError> {
         let inner = &self.0;
-        let id = [&inner.component, name, "Updraft", title].map(String::from);
-        let (connection, component) = (inner.bus.session.clone(), inner.component.clone());
+        let id = [APP, name, "Updraft", title].map(String::from);
+        let connection = inner.bus.session.clone();
         // A key sequence of up to four steps. We use one.
         let keys = (vec![keys::qt(chord), 0, 0, 0],);
         let set = inner.bus.wait(CALL, async move {
             let free: bool =
-                call(&connection, SERVICE, "globalShortcutAvailable", &(&keys, &component)).await?;
+                call(&connection, SERVICE, "globalShortcutAvailable", &(&keys, APP)).await?;
             if !free {
                 return Ok(false);
             }
@@ -93,11 +86,6 @@ impl Shortcuts {
         }
     }
 
-    pub fn clear(&self) {
-        let names: Vec<String> = self.lock().drain().map(|(name, _)| name).collect();
-        names.iter().for_each(|n| self.0.unregister(n));
-    }
-
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Action>> {
         self.0.actions.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -108,13 +96,13 @@ impl Shortcuts {
         if *listening {
             return Ok(());
         }
-        let (connection, component) = (self.0.bus.session.clone(), self.0.component.clone());
+        let connection = self.0.bus.session.clone();
         let mut signals = self
             .0
             .bus
             .wait(CALL, async move {
                 let path: OwnedObjectPath =
-                    call(&connection, SERVICE, "getComponent", &component).await?;
+                    call(&connection, SERVICE, "getComponent", &APP).await?;
                 let rule = MatchRule::builder()
                     .msg_type(zbus::message::Type::Signal)
                     .interface(COMPONENT)
@@ -160,8 +148,7 @@ impl Shortcuts {
 
 impl Inner {
     fn unregister(&self, name: &str) {
-        let (connection, body) =
-            (self.bus.session.clone(), (self.component.clone(), name.to_owned()));
+        let (connection, body) = (self.bus.session.clone(), (APP, name.to_owned()));
         let done = self.bus.wait(CALL, async move {
             call::<_, bool>(&connection, SERVICE, "unregister", &body).await
         });

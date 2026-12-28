@@ -10,6 +10,8 @@ mod host;
 mod links;
 mod log;
 mod marks;
+#[cfg(target_os = "linux")]
+mod panel;
 mod service;
 mod shell;
 mod speech;
@@ -71,6 +73,7 @@ fn main() -> ExitCode {
             commands::dismiss,
             commands::focus_bar,
             commands::resize_bar,
+            commands::drag_bar,
             commands::keep_bar_position,
             commands::open_settings,
             commands::save_settings,
@@ -119,7 +122,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         service.scripted(demo::model())
     };
     #[cfg(not(feature = "demo"))]
-    let service = Service::new(&dir, auth, Host::new());
+    let service = Service::new(&dir, auth, Host::new(&dir));
     let service = Arc::new(service);
 
     // If anything panics, nothing may stay pressed on the user's keyboard.

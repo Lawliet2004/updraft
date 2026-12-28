@@ -28,6 +28,7 @@ export const api = {
   dismiss: () => invoke<void>("dismiss"),
   focusBar: () => invoke<void>("focus_bar"),
   resizeBar: (height: number) => invoke<void>("resize_bar", { height }),
+  dragBar: (x: number, y: number) => invoke<boolean>("drag_bar", { x, y }),
   keepBarPosition: () => invoke<void>("keep_bar_position"),
   openSettings: () => invoke<void>("open_settings"),
   saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
@@ -52,7 +53,7 @@ export function asProblem(e: unknown): Problem {
 
 /** Listens for as long as the component is shown. `run` must not change. */
 export function useListener<T>(
-  event: "events" | "marks" | "changed" | "focus-input" | "speech" | "refused",
+  event: "events" | "marks" | "changed" | "focus-input" | "speech" | "refused" | "asking",
   run: (payload: T) => void,
 ) {
   useEffect(() => {

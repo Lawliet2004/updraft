@@ -22,7 +22,7 @@ use std::{
     time::Duration,
 };
 
-use updraft_core::Point;
+use updraft_core::{Point, Rect};
 use updraft_platform::{
     Capture, CaptureArea, Chord, Desktop, Frame, InputEvent, InputSink, PlatformError, Signal,
     UiTree, WindowInfo,
@@ -44,6 +44,7 @@ struct Inner {
     tree: tree::Reader,
     portal: portal::Portal,
     cast: Mutex<Option<cast::Cast>>,
+    shortcuts: Shortcuts,
 }
 
 impl Linux {
@@ -54,7 +55,8 @@ impl Linux {
         let kwin = kwin::KWin::start(&bus)?;
         let tree = tree::Reader::start(&bus)?;
         let portal = portal::Portal::new(&bus, dir);
-        Ok(Self(Arc::new(Inner { bus, kwin, tree, portal, cast: Mutex::default() })))
+        let shortcuts = Shortcuts::new(&bus);
+        Ok(Self(Arc::new(Inner { bus, kwin, tree, portal, cast: Mutex::default(), shortcuts })))
     }
 
     /// Asks for permission to control the desktop, unless it was given before.
@@ -80,22 +82,38 @@ impl Linux {
         InputWatcher::start(self, stop, Arc::new(on_signal))
     }
 
-    /// Shortcuts for the app itself.
-    pub fn shortcuts(&self) -> Shortcuts {
-        Shortcuts::new(&self.0.bus, "app")
+    /// Shortcuts that work in every window.
+    pub fn shortcuts(&self) -> &Shortcuts {
+        &self.0.shortcuts
     }
 
-    /// The window in front, unless it is one of ours.
+    /// The window with the keyboard. `None` if that is our bar.
     pub fn front(&self) -> Option<u64> {
-        self.0.kwin.active().filter(|w| !w.ours).map(|w| w.handle)
+        self.0.kwin.focused().filter(|w| !w.ours).map(|w| w.handle)
     }
 
     pub fn focus(&self, window: u64) -> bool {
         self.0.kwin.focus(&self.0.bus, window)
     }
 
+    /// Gives the keyboard to our own panel with this layer-shell name.
+    pub fn focus_panel(&self, name: &str) -> bool {
+        self.0.kwin.focus_panel(&self.0.bus, name)
+    }
+
     pub fn cursor(&self) -> Point {
         self.0.kwin.cursor()
+    }
+
+    /// In the units of the desktop, which are larger than pixels when the user
+    /// scales the screen.
+    pub fn monitors(&self) -> Vec<Rect> {
+        self.0.kwin.screens()
+    }
+
+    /// The user has said yes before, so there will be no dialog.
+    pub fn remembers(&self) -> bool {
+        self.0.portal.remembers()
     }
 
     fn cast(&self) -> std::sync::MutexGuard<'_, Option<cast::Cast>> {
@@ -133,9 +151,7 @@ impl Desktop for Linux {
     }
 
     fn window_at(&self, point: Point) -> Result<WindowInfo, PlatformError> {
-        let windows = self.0.kwin.windows();
-        let found = windows.iter().rev().find(|w| w.frame.contains(point));
-        found.map(kwin::Window::info).ok_or(PlatformError::NoWindow)
+        self.0.kwin.at(point).map(|w| w.info()).ok_or(PlatformError::NoWindow)
     }
 
     fn change_count(&self) -> u64 {

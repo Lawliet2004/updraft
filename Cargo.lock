@@ -5640,6 +5640,7 @@ name = "updraft-desktop"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "gtk",
  "serde",
  "serde_json",
  "tauri",
@@ -5657,6 +5658,7 @@ dependencies = [
  "updraft-core",
  "updraft-platform",
  "updraft-platform-fake",
+ "updraft-platform-linux",
  "updraft-platform-windows",
  "updraft-policy",
  "updraft-providers",

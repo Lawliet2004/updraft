@@ -54,6 +54,8 @@ pub(crate) struct Stream {
 struct Session {
     path: OwnedObjectPath,
     streams: Vec<Stream>,
+    /// What the portal calls one step of the wheel.
+    notch: i32,
 }
 
 type OnEnd = Box<dyn Fn() + Send>;
@@ -196,6 +198,10 @@ impl Portal {
         }
     }
 
+    pub fn remembers(&self) -> bool {
+        self.token.exists()
+    }
+
     pub fn sent(&self) -> Arc<Sent> {
         self.sent.clone()
     }
@@ -286,10 +292,10 @@ impl Portal {
 
     /// Returns when the portal has taken all events, in order.
     pub fn send(&self, bus: &Bus, events: &[InputEvent]) -> Result<(), PlatformError> {
-        let (path, streams) = {
+        let (path, streams, notch) = {
             let session = lock(&self.session);
             let session = session.as_ref().ok_or_else(not_allowed)?;
-            (session.path.clone(), session.streams.clone())
+            (session.path.clone(), session.streams.clone(), session.notch)
         };
         let guard = lock(&self.guard).clone();
         if let Some(guard) = guard {
@@ -302,7 +308,7 @@ impl Portal {
             if let InputEvent::Move(p) = event {
                 lock(&self.sent.pointer).push_back((*p, Instant::now()));
             }
-            add(&mut calls, &streams, event)?;
+            add(&mut calls, &streams, notch, event)?;
         }
         let connection = bus.session.clone();
         if self.sent.quiet_for() >= DELAY {
@@ -380,7 +386,22 @@ impl Call {
     }
 }
 
-fn add(calls: &mut Vec<Call>, streams: &[Stream], event: &InputEvent) -> Result<(), PlatformError> {
+/// Up to Plasma 6.8, KDE moves by one pixel for each "step", and programs take
+/// ten pixels for one step of a real wheel. Later versions do real steps.
+fn notch(about_kwin: &str) -> i32 {
+    let version = about_kwin.lines().find_map(|l| l.strip_prefix("KWin version: "));
+    let mut numbers = version.unwrap_or_default().split('.').map(|n| n.trim().parse::<u32>());
+    let mut next = || numbers.next().and_then(Result::ok).unwrap_or(0);
+    // Before a release, its versions are called 6.8.80 and so on.
+    if (next(), next(), next()) >= (6, 8, 80) { 1 } else { 10 }
+}
+
+fn add(
+    calls: &mut Vec<Call>,
+    streams: &[Stream],
+    notch: i32,
+    event: &InputEvent,
+) -> Result<(), PlatformError> {
     // From linux/input-event-codes.h.
     let code = |b: &Button| match b {
         Button::Left => 0x110,
@@ -400,7 +421,7 @@ fn add(calls: &mut Vec<Call>, streams: &[Stream], event: &InputEvent) -> Result<
             // The portal counts down and right as positive.
             for (axis, steps) in [(0, -dy), (1, *dx)] {
                 if steps != 0 {
-                    calls.push(Call::Wheel { axis, steps });
+                    calls.push(Call::Wheel { axis, steps: steps * notch });
                 }
             }
         }
@@ -503,7 +524,11 @@ async fn start(
         return Err(os("the dialog allowed only a part. The app needs the screen, the mouse and \
                        the keyboard"));
     }
-    Ok((Session { path, streams }, token))
+    let about: String =
+        call(connection, ("org.kde.KWin", "/KWin", "org.kde.KWin"), "supportInformation", &())
+            .await
+            .unwrap_or_default();
+    Ok((Session { path, streams, notch: notch(&about) }, token))
 }
 
 async fn wait_for_end(connection: &Connection, session: &OwnedObjectPath) -> zbus::Result<()> {
@@ -516,4 +541,19 @@ async fn wait_for_end(connection: &Connection, session: &OwnedObjectPath) -> zbu
     let mut signals = MessageStream::for_match_rule(rule, connection, None).await?;
     signals.next().await;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_step_of_the_wheel_depends_on_the_version() {
+        assert_eq!(notch("KWin Support\nKWin version: 6.6.7\nQt Version: 6.10"), 10);
+        assert_eq!(notch("KWin version: 6.8.5"), 10);
+        assert_eq!(notch("KWin version: 6.8.80"), 1);
+        assert_eq!(notch("KWin version: 6.9.0"), 1);
+        assert_eq!(notch("KWin version: 7.0"), 1);
+        assert_eq!(notch(""), 10);
+    }
 }

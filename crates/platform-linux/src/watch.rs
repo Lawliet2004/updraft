@@ -34,7 +34,6 @@ pub struct InputWatcher {
     linux: Linux,
     esc: Arc<Esc>,
     task: tokio::task::JoinHandle<()>,
-    _stop: Shortcuts,
     _idle: idle::Idle,
 }
 
@@ -46,7 +45,7 @@ impl InputWatcher {
     ) -> Result<Self, PlatformError> {
         let inner = &linux.0;
         let on_signal = own_thread(on_signal)?;
-        let shortcuts = Shortcuts::new(&inner.bus, "");
+        let shortcuts = inner.shortcuts.clone();
         let f = on_signal.clone();
         shortcuts.set("stop", "Stop the agent", &stop, move |press| {
             if press == Press::Down {
@@ -68,7 +67,7 @@ impl InputWatcher {
         detector.push(RawInput { kind, at_ms: 0, ours: true });
         let watch = watch(sent, detector, moves, inputs, on_signal);
         let task = inner.bus.spawn(watch);
-        Ok(Self { linux: linux.clone(), esc, task, _stop: shortcuts, _idle: idle })
+        Ok(Self { linux: linux.clone(), esc, task, _idle: idle })
     }
 }
 
@@ -79,6 +78,7 @@ impl Drop for InputWatcher {
         self.linux.0.portal.set_guard(None);
         self.linux.0.portal.on_end(None);
         self.esc.release();
+        self.linux.0.shortcuts.remove("stop");
     }
 }
 

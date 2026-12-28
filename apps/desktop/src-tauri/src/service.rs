@@ -74,7 +74,7 @@ pub struct Service {
     dir: PathBuf,
     pub bus: EventBus,
     pub auth: Arc<AuthManager>,
-    pub host: Result<Host, String>,
+    pub host: Result<Arc<Host>, String>,
     settings: RwLock<Settings>,
     settings_problem: Mutex<Option<String>>,
     provider: tokio::sync::Mutex<Option<Arc<dyn ModelProvider>>>,
@@ -103,7 +103,7 @@ impl Service {
             dir: dir.to_owned(),
             bus: EventBus::default(),
             auth,
-            host,
+            host: host.map(Arc::new),
             settings: RwLock::new(settings),
             settings_problem: Mutex::new(settings_problem),
             provider: tokio::sync::Mutex::new(None),
@@ -390,6 +390,11 @@ impl Service {
             Err(_) if offline => Models::same("gpt-6-luna"),
             Err(e) => return Err(e),
         };
+        let asking = host.clone();
+        tokio::task::spawn_blocking(move || asking.begin())
+            .await
+            .map_err(|e| problem("permission", e))?
+            .map_err(|e| problem("permission", format!("Updraft may not work here: {e}.")))?;
         {
             let mut watcher = locked(&self.watcher);
             if watcher.is_none() {
@@ -401,6 +406,7 @@ impl Service {
                     }
                 };
                 *watcher = Some(host.watch(stop, Box::new(on_signal)).map_err(|e| {
+                    host.end();
                     problem(
                         "stop_key",
                         format!("The stop key does not work, so no task can run: {e}"),
@@ -506,6 +512,9 @@ impl Service {
             // Taken out first, so that the lock is free while its thread ends.
             let watcher = locked(&self.watcher).take();
             drop(watcher);
+            if let Ok(host) = &self.host {
+                host.end();
+            }
         }
         let settings = self.settings();
         if settings.history
