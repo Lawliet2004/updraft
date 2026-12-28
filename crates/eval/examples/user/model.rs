@@ -16,7 +16,7 @@ use updraft_eval::script::{answer, find, latest_screen};
 /// Also in `tools/linux-app-test.sh`.
 const ADDRESS: &str = "127.0.0.1:48611";
 
-/// Gets the newest snapshot and gives the arguments of one `act`.
+/// Gets the newest snapshot and gives the arguments of one `act`, or of `finish`.
 pub type Turn = Box<dyn FnOnce(&str) -> Value + Send>;
 
 #[derive(Clone, Default)]
@@ -90,7 +90,10 @@ impl Model {
             println!("        request {n}: {}", body_text);
         }
         let (tool, args) = match turn {
-            Some(turn) => ("act", turn(&screen)),
+            Some(turn) => {
+                let args = turn(&screen);
+                (if args["summary"].is_string() { "finish" } else { "act" }, args)
+            }
             None => (
                 "finish",
                 json!({"status": "done", "summary": "All done", "evidence": "I looked."}),

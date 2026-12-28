@@ -24,7 +24,7 @@ mod user {
     };
     use updraft_platform_linux::Linux;
 
-    use crate::model::{Model, act, el};
+    use crate::model::{Model, Turn, act, el};
 
     type Check = Result<(), String>;
 
@@ -56,6 +56,20 @@ mod user {
 
     fn want(ok: bool, problem: impl Into<String>) -> Check {
         if ok { Ok(()) } else { Err(problem.into()) }
+    }
+
+    /// Somebody who is speaking.
+    struct Person(std::process::Child);
+
+    impl Person {
+        /// Waits for the last word.
+        fn end(self) {}
+    }
+
+    impl Drop for Person {
+        fn drop(&mut self) {
+            self.0.wait().unwrap();
+        }
     }
 
     impl User {
@@ -213,9 +227,15 @@ mod user {
         fn changes_picture(&mut self, command: &str) -> Check {
             let title = self.front().map(|w| w.title).unwrap_or_default();
             want(title.contains("long.txt"), format!("{title:?} is in front"))?;
+            self.moves_long_text(|u| u.say(command))
+        }
+
+        fn moves_long_text(&mut self, run: impl FnOnce(&mut Self) -> Check) -> Check {
             let before = self.desk.capture(CaptureArea::FullDesktop).map_err(|e| e.to_string())?;
-            let area = self.front().ok_or("no window")?.bounds;
-            self.say(command)?;
+            let all = self.desk.visible_windows().map_err(|e| e.to_string())?;
+            let window = all.into_iter().find(|w| w.title.contains("long.txt"));
+            let area = window.ok_or("no window with the long text")?.bounds;
+            run(self)?;
             let differs = || {
                 let Ok(now) = self.desk.capture(CaptureArea::FullDesktop) else { return false };
                 let scale = f64::from(now.width) / f64::from(now.area.w);
@@ -594,6 +614,128 @@ mod user {
             });
         }
 
+        /// Speaks in the simulated room.
+        fn speak(&self, recording: &str) -> Person {
+            let file = PathBuf::from(std::env::var_os("UPDRAFT_LAB_SPOKEN").expect("recordings"));
+            let mut play = std::process::Command::new("pw-play");
+            play.args(["--target", "room", "--volume", "0.7"]);
+            Person(play.arg(file.join(recording)).spawn().unwrap())
+        }
+
+        /// How often this is in the log.
+        fn count(&self, what: &str) -> usize {
+            self.log().matches(what).count()
+        }
+
+        fn voice(&mut self) {
+            const REPLY: &str = "I looked at the three hotels near the station. The first one \
+                costs ninety euros and has free breakfast. The second one is cheaper, but it has \
+                no lift, and the reviews say that the rooms are noisy. I would take the first one.";
+            let model = Model::start();
+            let settings =
+                |u: &Self| std::fs::read_to_string(u.lab.join("data/settings.json")).unwrap();
+            let reply = || -> Turn {
+                Box::new(|_| json!({"status": "done", "summary": REPLY, "evidence": "I looked."}))
+            };
+            let (on, off) = ("microphone: on, filtered: true", "microphone: off");
+            let (speaking, silent) = ("speaking: true", "speaking: false");
+            let has_voice = self.lab.join("data/speech/supertonic-3").exists();
+
+            self.test("the first click on the microphone only explains", |u| {
+                u.click_in_bar("Speak")?;
+                let yes = if has_voice { "Turn on voice" } else { "Download 129 MB" };
+                u.bar_shows(&["Your voice is turned into text on this computer", yes], 1_500)?;
+                u.reveal();
+                u.picture("voice-setup");
+                want(!settings(u).contains("\"enabled\": true"), "voice is on already")?;
+                want(u.count("microphone: on") == 0, "the microphone was opened")?;
+                u.click_in_bar(yes)?;
+                u.bar_shows(&["Voice is ready."], if has_voice { 30_000 } else { 240_000 })?;
+                u.picture("voice-ready");
+                want(u.count("microphone: on") == 0, "the microphone was opened")
+            });
+            if self.failed > 0 {
+                return;
+            }
+            self.test("then it listens, and shows it", |u| {
+                u.click_in_bar("Start talking")?;
+                want(until(3_000, || u.count(on) == 1), "no filtered microphone")?;
+                u.bar_shows(&["Microphone is on. Turn it off"], 1_500)
+            });
+            self.test("a spoken command, without a model", |u| {
+                u.moves_long_text(|u| {
+                    let from = u.states().len();
+                    u.speak("scroll.wav").end();
+                    u.wait_state(from, &["Finished"], 5_000)
+                })?;
+                want(model.requests().is_empty(), "it asked the model")?;
+                want(u.count(speaking) == 0, "it talked about a simple command")
+            });
+            self.test("a reply is read out, and it does not hear itself", |u| {
+                model.play(vec![reply()]);
+                let from = u.states().len();
+                u.speak("table.wav").end();
+                let start = Instant::now();
+                u.wait_state(from, &["Finished"], 6_000)?;
+                want(until(4_000, || u.count(speaking) == 1), "it said nothing")?;
+                println!(
+                    "        the voice began {} ms after the last word",
+                    start.elapsed().as_millis()
+                );
+                u.bar_shows(&["I looked at the three hotels"], 1_500)?;
+                u.picture("voice-speaking");
+                want(until(25_000, || u.count(silent) == 1), "it never ended")?;
+                sleep(ms(1_500));
+                let asked = model.requests().len();
+                want(asked == 1, format!("{asked} requests"))?;
+                want(u.states().last().is_some_and(|(_, s)| s != "Listening"), "it heard something")
+            });
+            self.test("speaking interrupts the reply, and is understood", |u| {
+                model.play(vec![reply()]);
+                u.speak("table.wav").end();
+                want(until(9_000, || u.count(speaking) == 2), "it said nothing")?;
+                sleep(ms(2_500));
+                want(u.count(silent) == 1, "the reply is too short for this test")?;
+                model.play(Vec::new());
+                let start = Instant::now();
+                let person = u.speak("copy.wav");
+                want(until(3_000, || u.count(silent) == 2), "it talked on")?;
+                println!(
+                    "        silent {} ms after the recording began",
+                    start.elapsed().as_millis()
+                );
+                person.end();
+                want(until(5_000, || !model.requests().is_empty()), "nothing was asked")?;
+                let words = model.requests()[0]["input"].to_string().to_lowercase();
+                want(words.contains("copy it"), "the model got other words")
+            });
+            self.test("\"stop\" stops a task", |u| {
+                want(until(8_000, || u.count(speaking) == u.count(silent)), "it still talks")?;
+                sleep(ms(1_500));
+                let wait = |_: &str| act(json!([{"op": "wait", "for": {"kind": "element_appears", "value": "Something else"}, "timeout_ms": 9000}]));
+                model.play(vec![Box::new(wait)]);
+                let from = u.states().len();
+                u.speak("table.wav").end();
+                u.wait_state(from, &["Acting", "WaitingForApp", "Verifying"], 6_000)?;
+                sleep(ms(300));
+                let start = Instant::now();
+                let before = u.states().len();
+                let person = u.speak("stop.wav");
+                u.wait_state(before, &["Idle"], 3_000)?;
+                println!("        stopped {} ms after the recording began", start.elapsed().as_millis());
+                person.end();
+                Ok(())
+            });
+            self.test("closing the bar turns the microphone off", |u| {
+                want(u.count(off) == 0, "it was off before")?;
+                u.keys("ctrl+alt+space");
+                want(until(2_000, || u.is_front("updraft-desktop")), "the bar has no focus")?;
+                sleep(ms(300));
+                u.keys("escape");
+                want(until(2_000, || u.count(off) == 1), "it stayed on")
+            });
+        }
+
         /// Our own windows are in no picture. For these tests they have to be.
         fn reveal(&self) {
             let path = self.lab.join("reveal.js");
@@ -666,15 +808,22 @@ mod user {
         }
 
         fn bar_says(&self, wanted: &[&str]) -> Check {
+            let result = self.bar_shows(wanted, 1_500);
+            self.keys("escape");
+            result
+        }
+
+        fn bar_shows(&self, wanted: &[&str], limit: u64) -> Check {
             self.keys("ctrl+alt+space");
             want(until(2_000, || self.is_front("updraft-desktop")), "the bar has no focus")?;
             let mut names: Vec<String> = Vec::new();
-            let all = until(1_500, || {
+            let all = until(limit, || {
                 let elements = self.desk.read_tree(ms(900)).map(|t| t.elements).unwrap_or_default();
-                names = elements.into_iter().map(|e| e.name).collect();
+                names =
+                    elements.into_iter().flat_map(|e| [Some(e.name), e.value]).flatten().collect();
+                names.retain(|n| !n.is_empty());
                 wanted.iter().all(|w| names.iter().any(|n| n.contains(w)))
             });
-            self.keys("escape");
             want(all, format!("the bar shows {names:?}"))
         }
 
@@ -684,6 +833,7 @@ mod user {
                 "edit" => self.edit(),
                 "view" => self.view(),
                 "control" => self.control(),
+                "voice" => self.voice(),
                 other => panic!("there is no part {other:?}"),
             }
             self.picture(&format!("end-{part}"));

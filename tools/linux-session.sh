@@ -9,7 +9,8 @@
 # permission store of this throw-away session.
 set -euo pipefail
 work=$(mktemp -d /tmp/updraft-lab-XXXXXX)
-trap 'rm -rf "${work:?}"' EXIT
+# Programs that are just ending can still write a file.
+trap 'rm -rf "${work:?}" 2>/dev/null || { sleep 1; rm -rf "${work:?}"; }' EXIT
 mkdir -m 700 "$work/run" "$work/home"
 mkdir -p "$work/home/.config" "$work/home/.local/share/applications"
 export APP=io.github.lawliet2004.updraft
