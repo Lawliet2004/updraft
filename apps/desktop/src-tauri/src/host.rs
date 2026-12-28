@@ -2,7 +2,7 @@
 
 use std::{path::Path, sync::Arc};
 
-use updraft_core::{Point, Rect};
+use updraft_core::Rect;
 use updraft_platform::{Capture, Chord, Desktop, InputGate, Signal};
 #[cfg(target_os = "linux")]
 use updraft_platform_linux::Linux;
@@ -145,11 +145,9 @@ impl Host {
         None
     }
 
-    /// Only where the windows library does not know it.
-    pub fn cursor(&self) -> Option<Point> {
-        #[cfg(target_os = "linux")]
-        return self.linux.as_ref().map(Linux::cursor);
-        #[cfg(not(target_os = "linux"))]
-        None
+    /// The windows library does not know it here.
+    #[cfg(target_os = "linux")]
+    pub fn cursor(&self) -> Option<updraft_core::Point> {
+        self.linux.as_ref().map(Linux::cursor)
     }
 }

@@ -23,10 +23,6 @@ const SERVICE: &str = "org.kde.KWin";
 /// Held by the first copy of the app.
 const NAME: &str = "io.github.lawliet2004.updraft.Desktop";
 const SCRIPTING: (&str, &str, &str) = (SERVICE, "/Scripting", "org.kde.kwin.Scripting");
-/// Our bar and overlays have names that start like this.
-const PANEL: &str = "updraft-";
-/// Only drawings. Clicks go through to what is below.
-const OVERLAY: &str = "updraft-overlay";
 /// How long a new window may take to appear after an app was started.
 const NEW_WINDOW: Duration = Duration::from_secs(8);
 
@@ -36,7 +32,6 @@ pub(crate) struct Window {
     pub id: String,
     pub title: String,
     pub app: String,
-    pub class: String,
     pub pid: u32,
     /// With the title bar.
     pub frame: Rect,
@@ -62,6 +57,12 @@ impl Window {
             bounds: self.frame,
             ours: self.ours,
         }
+    }
+
+    /// The layer on which the highlights are drawn. It covers a whole monitor,
+    /// and clicks go through it to what is below.
+    fn is_drawing(&self, screens: &[Rect]) -> bool {
+        self.ours && self.shell && screens.contains(&self.frame)
     }
 }
 
@@ -169,11 +170,13 @@ impl Listener {
             .into_iter()
             .map(|r| Window {
                 handle: handle(&r.id),
-                class: r.class.clone(),
                 app: known
                     .get(&r.id)
                     .cloned()
                     .unwrap_or_else(|| app_name(r.pid, &r.class, &r.file)),
+                // KWin tells no names of panels. Ours are the ones without a
+                // title.
+                shell: r.shell || (r.pid == me && r.title.is_empty()),
                 title: r.title,
                 pid: r.pid,
                 frame: rect(r.frame),
@@ -182,7 +185,6 @@ impl Listener {
                 scale: r.scale,
                 active: r.active,
                 popup: r.popup,
-                shell: r.shell || (r.pid == me && r.class.starts_with(PANEL)),
                 ours: r.pid == me,
                 id: r.id,
             })
@@ -355,14 +357,16 @@ impl KWin {
     /// The top window that gets a click there.
     pub fn at(&self, p: Point) -> Option<Window> {
         let state = self.shared.state();
-        let hit = |w: &&Window| w.frame.contains(p) && !(w.ours && w.class == OVERLAY);
+        let hit = |w: &&Window| w.frame.contains(p) && !w.is_drawing(&state.screens);
         state.windows.iter().rev().find(hit).cloned()
     }
 
-    /// Gives the keyboard to one of our panels.
-    pub fn focus_panel(&self, bus: &Bus, class: &str) -> bool {
-        let panel = self.windows().into_iter().find(|w| w.ours && w.class == class);
-        panel.is_some_and(|w| activate(bus, &w.id))
+    /// Gives the keyboard to our bar.
+    pub fn focus_bar(&self, bus: &Bus) -> bool {
+        let screens = self.screens();
+        let mut all = self.windows().into_iter();
+        let bar = all.find(|w| w.ours && w.shell && !w.is_drawing(&screens));
+        bar.is_some_and(|w| activate(bus, &w.id))
     }
 
     pub fn focus(&self, bus: &Bus, window: u64) -> bool {

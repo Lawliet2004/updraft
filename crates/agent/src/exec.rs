@@ -2,7 +2,8 @@
 //! sent, because the screen may have changed since the model saw it.
 
 use std::{
-    sync::Arc,
+    collections::HashMap,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::{Duration, Instant},
 };
 
@@ -29,6 +30,9 @@ pub enum ExecError {
     Stale(String),
     #[error("{0}")]
     Invalid(String),
+    /// Our bar lies on the target.
+    #[error("the agent may not use its own windows")]
+    Covered(Rect),
     #[error(transparent)]
     Platform(#[from] PlatformError),
 }
@@ -89,9 +93,46 @@ impl ImageMap {
 pub struct Executor {
     pub desktop: Arc<dyn Desktop>,
     pub gate: Arc<InputGate>,
+    places: Arc<Mutex<Places>>,
+}
+
+/// Where everything was, to notice that something moves.
+#[derive(Default)]
+struct Places {
+    of: HashMap<String, Rect>,
+    /// The last time that something was at another place than before.
+    moved: Option<Instant>,
 }
 
 impl Executor {
+    pub fn new(desktop: Arc<dyn Desktop>, gate: Arc<InputGate>) -> Self {
+        Self { desktop, gate, places: Arc::default() }
+    }
+
+    fn places(&self) -> MutexGuard<'_, Places> {
+        self.places.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Reads the screen, and notes whether something moved since the last time.
+    pub fn read(&self) -> Result<UiTree, PlatformError> {
+        let tree = self.desktop.read_tree(READ_LIMIT)?;
+        let mut places = self.places();
+        if tree.elements.iter().any(|e| places.of.get(&e.key).is_some_and(|b| *b != e.bounds)) {
+            places.moved = Some(Instant::now());
+        }
+        places.of = tree.elements.iter().map(|e| (e.key.clone(), e.bounds)).collect();
+        Ok(tree)
+    }
+
+    /// Some apps tell late where things are. Waits until that is over, if
+    /// something moved. Returns whether it had to wait. Blocking.
+    pub fn rest(&self) -> bool {
+        let Some(moved) = self.places().moved else { return false };
+        let left = self.desktop.position_lag().saturating_sub(moved.elapsed());
+        std::thread::sleep(left);
+        !left.is_zero()
+    }
+
     /// Finds the action's targets on the live screen. Blocking.
     pub fn resolve(
         &self,
@@ -109,7 +150,10 @@ impl Executor {
         };
         // Always read again. Some apps change without telling anyone, and a
         // click on the wrong thing costs more than this read.
-        let screen = self.desktop.read_tree(READ_LIMIT)?;
+        let mut screen = self.read()?;
+        if target.is_some() && self.rest() {
+            screen = self.read()?;
+        }
         let find = |t: Option<&Target>| t.map(|t| self.find(t, seen, &screen, images)).transpose();
         Ok(Resolved { target: find(target)?, to: find(to)?, screen })
     }
@@ -161,7 +205,7 @@ impl Executor {
         // Something else may lie on top: a pop-up, or one of our own windows.
         let top = self.desktop.window_at(found.point)?;
         if top.ours {
-            return Err(ExecError::Invalid("the agent may not use its own windows".into()));
+            return Err(ExecError::Covered(found.outline));
         }
         // A menu is its own window, but belongs to the same app.
         if top.handle != screen.window.handle && top.app != screen.window.app {
@@ -177,6 +221,10 @@ impl Executor {
         let need = |f: &Option<Found>| {
             f.as_ref().map(|f| f.point).ok_or_else(|| ExecError::Invalid("no target".into()))
         };
+        if action.scrolls() {
+            // The app itself may tell it too late.
+            self.places().moved = Some(Instant::now());
+        }
         match action {
             Action::Click { button, count, .. } => {
                 self.click(permit, need(&at.target)?, *button, (*count).clamp(1, 3))

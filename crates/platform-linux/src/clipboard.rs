@@ -46,8 +46,8 @@ const LENT: u8 = 0;
 const PRESSED: u8 = 1;
 const GIVE_BACK: u8 = 2;
 
-/// Programs built on Chromium have its files next to them.
-pub(crate) fn needs_paste(pid: u32) -> bool {
+/// Chrome, and programs built on it, have its files next to them.
+pub(crate) fn is_chromium(pid: u32) -> bool {
     let Ok(exe) = std::fs::read_link(format!("/proc/{pid}/exe")) else { return false };
     let Some(dir) = exe.parent() else { return false };
     // Programs in a sandbox have a root of their own.

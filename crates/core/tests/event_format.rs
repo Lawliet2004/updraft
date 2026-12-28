@@ -36,6 +36,7 @@ fn examples() -> Vec<EventKind> {
             expected: "\"Send\" appears".into(),
         },
         EventKind::WaitingForApp { app: "olk.exe".into() },
+        EventKind::BarInTheWay { area: Rect::new(1, 2, 3, 4) },
         EventKind::Annotated {
             id: id.clone(),
             shape: "circle".into(),
@@ -83,6 +84,7 @@ fn examples() -> Vec<EventKind> {
             | EventKind::ActionEnded { .. }
             | EventKind::Checked { .. }
             | EventKind::WaitingForApp { .. }
+            | EventKind::BarInTheWay { .. }
             | EventKind::Annotated { .. }
             | EventKind::AnnotationsCleared
             | EventKind::ApprovalAsked { .. }

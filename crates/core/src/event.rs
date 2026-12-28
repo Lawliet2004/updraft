@@ -78,6 +78,10 @@ pub enum EventKind {
     WaitingForApp {
         app: String,
     },
+    /// The bar lies on something that the agent wants to use. It has to move.
+    BarInTheWay {
+        area: Rect,
+    },
     /// The user asked to be shown something. Input is not sent for these.
     Annotated {
         id: ActionId,

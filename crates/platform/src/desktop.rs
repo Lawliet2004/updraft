@@ -217,12 +217,23 @@ pub trait Capture: Send + Sync {
     fn capture(&self, area: CaptureArea) -> Result<Frame, PlatformError>;
 }
 
+/// Chrome, and every program built on it, tells about the first movement at once
+/// and about the next ones only half a second later. Until then its elements
+/// seem to be where they were in the middle of the movement.
+pub const CHROMIUM_LAG: Duration = Duration::from_millis(560);
+
 /// Reads and controls windows. Calls may block, so run them off the UI thread.
 pub trait Desktop: Send + Sync {
     /// Gives up after `limit` and returns what it has, marked as partial.
     fn read_tree(&self, limit: Duration) -> Result<UiTree, PlatformError>;
 
     fn active_window(&self) -> Result<WindowInfo, PlatformError>;
+
+    /// How long the positions from `read_tree` can be out of date after something
+    /// moved in the app in front. See [`CHROMIUM_LAG`].
+    fn position_lag(&self) -> Duration {
+        Duration::ZERO
+    }
 
     /// Every visible window, front first. Used to black out private ones.
     fn visible_windows(&self) -> Result<Vec<WindowInfo>, PlatformError>;

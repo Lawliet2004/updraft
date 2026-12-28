@@ -164,6 +164,20 @@
     "task": "00000000-0000-0000-0000-000000000001",
     "at_ms": 130,
     "kind": {
+      "type": "bar_in_the_way",
+      "area": {
+        "x": 1,
+        "y": 2,
+        "w": 3,
+        "h": 4
+      }
+    }
+  },
+  {
+    "seq": 14,
+    "task": "00000000-0000-0000-0000-000000000001",
+    "at_ms": 140,
+    "kind": {
       "type": "annotated",
       "id": {
         "response": "resp_1",
@@ -182,17 +196,17 @@
     }
   },
   {
-    "seq": 14,
+    "seq": 15,
     "task": "00000000-0000-0000-0000-000000000001",
-    "at_ms": 140,
+    "at_ms": 150,
     "kind": {
       "type": "annotations_cleared"
     }
   },
   {
-    "seq": 15,
+    "seq": 16,
     "task": "00000000-0000-0000-0000-000000000001",
-    "at_ms": 150,
+    "at_ms": 160,
     "kind": {
       "type": "approval_asked",
       "request": {
@@ -211,9 +225,9 @@
     }
   },
   {
-    "seq": 16,
+    "seq": 17,
     "task": "00000000-0000-0000-0000-000000000001",
-    "at_ms": 160,
+    "at_ms": 170,
     "kind": {
       "type": "approval_answered",
       "id": "00000000-0000-0000-0000-000000000007",
@@ -223,9 +237,9 @@
     }
   },
   {
-    "seq": 17,
+    "seq": 18,
     "task": "00000000-0000-0000-0000-000000000001",
-    "at_ms": 170,
+    "at_ms": 180,
     "kind": {
       "type": "approval_answered",
       "id": "00000000-0000-0000-0000-000000000007",
@@ -236,9 +250,9 @@
     }
   },
   {
-    "seq": 18,
+    "seq": 19,
     "task": "00000000-0000-0000-0000-000000000001",
-    "at_ms": 180,
+    "at_ms": 190,
     "kind": {
       "type": "question_asked",
       "question": "Which Asha?",
@@ -248,20 +262,12 @@
     }
   },
   {
-    "seq": 19,
-    "task": "00000000-0000-0000-0000-000000000001",
-    "at_ms": 190,
-    "kind": {
-      "type": "escalated",
-      "reason": "two checks failed"
-    }
-  },
-  {
     "seq": 20,
     "task": "00000000-0000-0000-0000-000000000001",
     "at_ms": 200,
     "kind": {
-      "type": "user_took_over"
+      "type": "escalated",
+      "reason": "two checks failed"
     }
   },
   {
@@ -269,9 +275,7 @@
     "task": "00000000-0000-0000-0000-000000000001",
     "at_ms": 210,
     "kind": {
-      "type": "stopped",
-      "by": "button",
-      "ms_to_halt": 1
+      "type": "user_took_over"
     }
   },
   {
@@ -279,15 +283,25 @@
     "task": "00000000-0000-0000-0000-000000000001",
     "at_ms": 220,
     "kind": {
-      "type": "notice",
-      "text": "Usage limit reached.",
-      "help": "manage_usage"
+      "type": "stopped",
+      "by": "button",
+      "ms_to_halt": 1
     }
   },
   {
     "seq": 23,
     "task": "00000000-0000-0000-0000-000000000001",
     "at_ms": 230,
+    "kind": {
+      "type": "notice",
+      "text": "Usage limit reached.",
+      "help": "manage_usage"
+    }
+  },
+  {
+    "seq": 24,
+    "task": "00000000-0000-0000-0000-000000000001",
+    "at_ms": 240,
     "kind": {
       "type": "task_ended",
       "status": "done",

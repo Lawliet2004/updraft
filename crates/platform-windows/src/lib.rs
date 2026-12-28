@@ -11,7 +11,9 @@ mod window;
 use std::time::Duration;
 
 use updraft_core::Point;
-use updraft_platform::{Capture, CaptureArea, Desktop, Frame, PlatformError, UiTree, WindowInfo};
+use updraft_platform::{
+    CHROMIUM_LAG, Capture, CaptureArea, Desktop, Frame, PlatformError, UiTree, WindowInfo,
+};
 use windows::Win32::{
     System::{
         ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS},
@@ -44,6 +46,10 @@ impl Desktop for WindowsDesktop {
     fn read_tree(&self, limit: Duration) -> Result<UiTree, PlatformError> {
         let window = window::foreground()?;
         self.tree.read(window, limit)
+    }
+
+    fn position_lag(&self) -> Duration {
+        if window::is_chromium() { CHROMIUM_LAG } else { Duration::ZERO }
     }
 
     fn active_window(&self) -> Result<WindowInfo, PlatformError> {

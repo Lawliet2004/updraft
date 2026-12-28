@@ -172,6 +172,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             tracing::warn!("the windows did not get an event: {e}");
         }
     }));
+    tauri::async_runtime::spawn(shell::make_room(app.clone(), service.bus.subscribe()));
     if let Ok(host) = &service.host {
         let to = app.clone();
         let (desktop, events) = (host.desktop.clone(), service.bus.subscribe());
@@ -215,10 +216,20 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// On Linux the tray needs a library that many systems do not have, and a
-/// missing one ends the program. There, starting the app again opens it.
+/// On Linux the tray needs a library that not every system has, and a missing
+/// one would end the program. Starting the app again opens the bar as well.
+#[cfg(target_os = "linux")]
+fn has_tray() -> bool {
+    ["libayatana-appindicator3.so.1", "libappindicator3.so.1"].iter().any(|name| {
+        // SAFETY: a system library, which the tray loads in the same way.
+        unsafe { libloading::Library::new(name) }.is_ok()
+    })
+}
+
 fn tray(app: &AppHandle) -> tauri::Result<()> {
-    if cfg!(target_os = "linux") {
+    #[cfg(target_os = "linux")]
+    if !has_tray() {
+        tracing::info!("no tray icon, because libayatana-appindicator3 is missing");
         return Ok(());
     }
     use tauri::{

@@ -12,9 +12,6 @@ use gtk::{
 use tauri::WebviewWindow;
 use updraft_core::Rect;
 
-/// The backend knows our panels by names like this one.
-pub const BAR: &str = "updraft-bar";
-
 // The numbers of gtk-layer-shell.h.
 const LAYER_OVERLAY: i32 = 3;
 const LEFT: i32 = 0;
@@ -109,18 +106,18 @@ pub fn make_bar(window: &WebviewWindow, width: i32, height: i32) {
     });
 }
 
-/// Lets every click through to what is below, or catches them.
-fn set_clicks(window: &gtk::ApplicationWindow, catch: bool) {
+/// Catches the clicks in these areas, and lets all others through to what is
+/// below. The areas count from the corner of the window.
+fn set_clicks(window: &gtk::ApplicationWindow, areas: &[Rect]) {
     let Some(surface) = window.window() else { return };
-    let all = RectangleInt::new(0, 0, surface.width(), surface.height());
-    let region = if catch { Region::create_rectangle(&all) } else { Region::create() };
-    surface.input_shape_combine_region(&region, 0, 0);
+    let areas: Vec<_> = areas.iter().map(|r| RectangleInt::new(r.x, r.y, r.w, r.h)).collect();
+    surface.input_shape_combine_region(&Region::create_rectangles(&areas), 0, 0);
     // The change is sent with the next picture.
     window.queue_draw();
 }
 
-pub fn catch_clicks(window: &WebviewWindow, catch: bool) {
-    with(window, move |w| set_clicks(w, catch));
+pub fn catch_clicks(window: &WebviewWindow, areas: Vec<Rect>) {
+    with(window, move |w| set_clicks(w, &areas));
 }
 
 /// Covers the whole monitor. Clicks go through it from the very first moment.
@@ -128,8 +125,8 @@ pub fn cover(window: &WebviewWindow, monitor: Rect) {
     with(window, move |w| {
         if !w.is_visible() {
             // Runs before the surface is shown, and again if it is made anew.
-            w.connect_realize(|w| set_clicks(w, false));
-            w.connect_map(|w| set_clicks(w, false));
+            w.connect_realize(|w| set_clicks(w, &[]));
+            w.connect_map(|w| set_clicks(w, &[]));
         }
         attach(w, c"updraft-overlay");
         put_on(w, monitor);

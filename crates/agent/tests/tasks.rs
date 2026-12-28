@@ -75,6 +75,50 @@ async fn pastes_letters_that_cannot_be_typed_and_gives_the_clipboard_back() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_click_after_scrolling_waits_for_the_new_place() {
+    let scroll = json!({"op": "scroll", "target": null, "direction": "down", "notches": 2});
+    let actions = json!([scroll, click("s1:4")]);
+    let mut r = rig(mail_app(), Replay::new(vec![act(1, actions, none()), finish(2)]));
+    {
+        let mut world = r.desktop.world();
+        world.position_lag = Duration::from_millis(400);
+        // Like Chrome: the list is somewhere else already, but nobody tells.
+        world.after(Duration::from_millis(330), |w| {
+            w.widget("settings").unwrap().element.bounds = at(9);
+        });
+    }
+    r.agent.submit("go down and open the settings for me");
+    assert_eq!(r.end().await.0, Status::Done);
+    let world = r.desktop.world();
+    let pressed = world.events.iter().position(|e| matches!(e, InputEvent::Press(_))).unwrap();
+    let place = at(9).center();
+    assert_eq!(world.events[pressed - 1], InputEvent::Move(place));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_bar_makes_room_for_a_click() {
+    for moves in [true, false] {
+        let turns = vec![act(1, json!([click("s1:1")]), none()), finish(2)];
+        let mut r = rig(mail_app(), Replay::new(turns));
+        let everywhere = Rect::new(-5000, -5000, 10_000, 10_000);
+        let mut bar = FakeWindow::new(99, "updraft.exe", "", everywhere).info;
+        bar.ours = true;
+        r.desktop.world().bar = Some(bar);
+        r.agent.submit("write a new mail to somebody I know");
+        let covered = |k: &EventKind| matches!(k, EventKind::BarInTheWay { .. });
+        r.until("a request to make room", covered).await;
+        assert_eq!(r.clicks(), 0);
+        if moves {
+            r.desktop.world().bar = None;
+        }
+        r.end().await;
+        assert_eq!(r.clicks(), usize::from(moves));
+        let told = r.request(1).contains("may not use its own windows");
+        assert_eq!(told, !moves);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_first_action_runs_while_the_answer_still_streams() {
     let actions = json!([click("s1:2"), type_in("s1:2", &"long ".repeat(60))]);
     let model = Replay::new(vec![act(1, actions, none()), finish(2)]);

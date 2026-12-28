@@ -100,8 +100,12 @@ pub struct World {
     /// Apps that `open_app` can find.
     pub installed: Vec<FakeWindow>,
     pub secure_desktop: bool,
+    /// Our own bar: above everything, without the keyboard.
+    pub bar: Option<WindowInfo>,
     /// Letters outside of ASCII only arrive with Ctrl+V.
     pub needs_paste: bool,
+    /// Moved elements are reported this late.
+    pub position_lag: Duration,
     /// What the user copied, or for a moment what the agent types.
     pub clipboard: String,
     pointer: Option<Point>,
@@ -309,6 +313,10 @@ impl Desktop for FakeDesktop {
         })
     }
 
+    fn position_lag(&self) -> Duration {
+        self.world().position_lag
+    }
+
     fn active_window(&self) -> Result<WindowInfo, PlatformError> {
         self.world().windows.last().map(|w| w.info.clone()).ok_or(PlatformError::NoWindow)
     }
@@ -318,13 +326,10 @@ impl Desktop for FakeDesktop {
     }
 
     fn window_at(&self, point: Point) -> Result<WindowInfo, PlatformError> {
-        self.world()
-            .windows
-            .iter()
-            .rev()
-            .find(|w| w.info.bounds.contains(point))
-            .map(|w| w.info.clone())
-            .ok_or(PlatformError::NoWindow)
+        let world = self.world();
+        let windows = world.windows.iter().rev().map(|w| &w.info);
+        let mut all = world.bar.iter().chain(windows);
+        all.find(|w| w.bounds.contains(point)).cloned().ok_or(PlatformError::NoWindow)
     }
 
     fn change_count(&self) -> u64 {

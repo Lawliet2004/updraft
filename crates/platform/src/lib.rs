@@ -7,8 +7,8 @@ mod keys;
 mod watch;
 
 pub use desktop::{
-    Button, Capture, CaptureArea, Clip, Desktop, Element, Frame, InputEvent, InputSink,
-    PlatformError, Role, UiTree, WindowInfo,
+    Button, CHROMIUM_LAG, Capture, CaptureArea, Clip, Desktop, Element, Frame, InputEvent,
+    InputSink, PlatformError, Role, UiTree, WindowInfo,
 };
 pub use gate::{GateClosed, InputGate, Permit};
 pub use keys::{Chord, Key, ParseChordError};

@@ -300,10 +300,11 @@ impl Shared {
         }
     }
 
-    /// Permission to send input for the next action.
+    /// Permission to send input for the next action. None after the user did or
+    /// said something, even if they gave the control back in the meantime.
     pub fn permit(&self, task: TaskId) -> Result<Permit, Interrupted> {
         let mut live = self.lock();
-        if live.task_id() != Some(task) || live.steering {
+        if live.task_id() != Some(task) || live.steering || live.step.is_cancelled() {
             return Err(Interrupted);
         }
         match live.machine.state() {
@@ -328,6 +329,33 @@ impl Shared {
         live.steering = false;
         live.tool_started = false;
         Ok((live.step.clone(), std::mem::take(&mut live.said)))
+    }
+
+    /// The same for a simple command, which needs no model.
+    pub fn begin_local_step(
+        &self,
+        task: TaskId,
+        parent: &CancellationToken,
+    ) -> Result<CancellationToken, Interrupted> {
+        let mut live = self.lock();
+        let ready = live.task_id() == Some(task) && live.machine.state() == State::Thinking;
+        if !ready || !live.said.is_empty() {
+            return Err(Interrupted);
+        }
+        live.step = parent.child_token();
+        live.steering = false;
+        Ok(live.step.clone())
+    }
+
+    /// What the user said last, if it needs no model.
+    pub fn new_command(&self) -> Option<(String, Vec<crate::action::Action>)> {
+        let mut live = self.lock();
+        let Some(LocalCommand::Run(actions)) = local::parse(live.said.last()?) else {
+            return None;
+        };
+        let text = live.said.pop()?;
+        live.said.clear();
+        Some((text, actions))
     }
 
     pub fn take_said(&self) -> Vec<String> {

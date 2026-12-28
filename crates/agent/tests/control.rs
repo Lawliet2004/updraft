@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use common::*;
 use serde_json::json;
 use updraft_core::{Decision, EventKind, Help, State, Status, StopSource};
-use updraft_platform::{InputEvent, Signal};
+use updraft_platform::{InputEvent, Key, Signal};
 use updraft_platform_fake::Widget;
 use updraft_providers::Replay;
 
@@ -148,6 +148,23 @@ async fn taking_over_flushes_everything_and_never_resumes_alone() {
     assert!(told.contains("do not repeat") && told.contains("Settings"), "{told}");
     assert!(told.contains("SNAPSHOT s2"), "it must look again first");
     assert_eq!(r.desktop.world().events.len(), sent, "the old batch is gone");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_simple_command_after_a_take_over_needs_no_model() {
+    let mut r = rig(mail_app(), Replay::new(vec![]));
+    r.desktop.world().front().unwrap().hang = Duration::from_millis(250);
+    r.agent.submit("scroll down");
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    r.agent.signal(Signal::TookOver);
+    assert_eq!(r.agent.state(), State::UserControl);
+    r.agent.submit("select all");
+    assert_eq!(r.end().await.0, Status::Done);
+    assert!(r.model.requests().is_empty(), "nobody has to be signed in for this");
+    let world = r.desktop.world();
+    let scrolled = world.events.iter().any(|e| matches!(e, InputEvent::Scroll { .. }));
+    assert!(!scrolled, "the old command is gone");
+    assert!(world.events.contains(&InputEvent::KeyDown(Key::Char('a'))));
 }
 
 #[tokio::test(flavor = "multi_thread")]

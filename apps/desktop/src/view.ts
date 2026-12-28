@@ -180,6 +180,7 @@ function step(before: View, event: AgentEvent): View {
     case "model_usage":
     case "annotated":
     case "annotations_cleared":
+    case "bar_in_the_way":
       break;
     default: {
       // Fails to compile when a new kind of event is not handled above.

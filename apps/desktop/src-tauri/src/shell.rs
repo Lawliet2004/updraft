@@ -10,7 +10,8 @@ use tauri::{
     WebviewWindowBuilder, webview::NewWindowResponse,
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
-use updraft_core::{Point, Rect, StopSource};
+use tokio::sync::broadcast::error::RecvError;
+use updraft_core::{EventKind, EventReceiver, Point, Rect, StopSource};
 
 #[cfg(target_os = "linux")]
 use crate::panel;
@@ -32,6 +33,8 @@ pub struct Shell {
     /// Where the bar is, if it is a panel.
     place: Mutex<Option<Point>>,
     dragging: AtomicBool,
+    /// Where the bar was before it had to step aside.
+    home: Mutex<Option<(i32, i32)>>,
 }
 
 fn locked<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -137,7 +140,7 @@ pub fn focus_bar(app: &AppHandle) {
             let Some(linux) = &host.linux else { return };
             // The desktop may not have seen yet that the bar takes the keyboard.
             for _ in 0..6 {
-                linux.focus_panel(panel::BAR);
+                linux.focus_bar();
                 for _ in 0..10 {
                     if host.front().is_none() {
                         return;
@@ -269,7 +272,10 @@ pub fn drag_bar(app: &AppHandle, x: f64, y: f64) -> bool {
 }
 
 pub fn drop_bar(app: &AppHandle) {
-    app.state::<App>().shell.dragging.store(false, Relaxed);
+    let state = app.state::<App>();
+    state.shell.dragging.store(false, Relaxed);
+    // Where the user puts it is where it stays.
+    *locked(&state.shell.home) = None;
 }
 
 /// The page knows how tall it is.
@@ -295,6 +301,83 @@ pub fn bar_position(app: &AppHandle) -> Option<(i32, i32)> {
         return locked(&app.state::<App>().shell.place).map(|p| (p.x, p.y));
     }
     check("bar position", bar(app)?.outer_position()).map(|p| (p.x, p.y))
+}
+
+// ---- Stepping aside -------------------------------------------------------
+
+/// The bar can grow to about this while a task runs.
+const TALL: i32 = 340;
+
+/// Where the bar covers nothing of `target`: at the bottom, at the top, or in a
+/// corner. `gap` is the distance to the edge of the monitor.
+fn free_place(monitor: Rect, (w, h): (i32, i32), target: Rect, gap: i32) -> Option<Point> {
+    let near = Rect::new(target.x - gap, target.y - gap, target.w + 2 * gap, target.h + 2 * gap);
+    let (left, right) = (monitor.x + gap, monitor.right() - w - gap);
+    let (top, bottom) = (monitor.y + gap, monitor.bottom() - h - gap);
+    let middle = monitor.x + (monitor.w - w) / 2;
+    [(middle, bottom), (middle, top), (left, bottom), (right, bottom), (left, top), (right, top)]
+        .into_iter()
+        .find(|(x, y)| !Rect::new(*x, *y, w, h).intersects(near))
+        .map(|(x, y)| Point::new(x, y))
+}
+
+/// Moves the bar for as long as the task runs. The place is not saved.
+fn step_aside(app: &AppHandle, target: Rect) {
+    let Some(bar) = bar(app) else { return };
+    let Some(home) = bar_position(app) else { return };
+    let shell = &app.state::<App>().shell;
+    let at = target.center();
+    #[cfg(target_os = "linux")]
+    if let Some(host) = panels(app) {
+        let monitors = host.monitors().unwrap_or_default();
+        let Some(m) = monitors.into_iter().find(|m| m.contains(at)) else { return };
+        let scale = f64::from(app.state::<App>().service.settings().overlay.scale);
+        #[expect(clippy::cast_possible_truncation, reason = "small numbers")]
+        let size = ((BAR_WIDTH * scale) as i32, (f64::from(TALL) * scale) as i32);
+        if let Some(p) = free_place(m, size, target, 16) {
+            locked(&shell.home).get_or_insert(home);
+            place_panel(app, &bar, &host, Some(p));
+        }
+        return;
+    }
+    let found = check("monitor", app.monitor_from_point(f64::from(at.x), f64::from(at.y)));
+    let (Some(m), Some(size)) = (found.flatten(), check("bar size", bar.outer_size())) else {
+        return;
+    };
+    let (corner, area) = (m.position(), m.size());
+    let monitor =
+        Rect::new(corner.x, corner.y, area.width.cast_signed(), area.height.cast_signed());
+    #[expect(clippy::cast_possible_truncation, reason = "small numbers")]
+    let tall = (f64::from(TALL) * m.scale_factor()) as i32;
+    let size = (size.width.cast_signed(), size.height.cast_signed().max(tall));
+    if let Some(p) = free_place(monitor, size, target, 16) {
+        locked(&shell.home).get_or_insert(home);
+        check("bar position", bar.set_position(PhysicalPosition::new(p.x, p.y)));
+    }
+}
+
+/// Back to where the user had it.
+fn step_back(app: &AppHandle) {
+    let Some((x, y)) = locked(&app.state::<App>().shell.home).take() else { return };
+    let Some(bar) = bar(app) else { return };
+    #[cfg(target_os = "linux")]
+    if let Some(host) = panels(app) {
+        place_panel(app, &bar, &host, Some(Point::new(x, y)));
+        return;
+    }
+    check("bar position", bar.set_position(PhysicalPosition::new(x, y)));
+}
+
+/// Keeps the bar away from what the agent needs.
+pub async fn make_room(app: AppHandle, mut events: EventReceiver) {
+    loop {
+        match events.recv().await.map(|e| e.kind) {
+            Ok(EventKind::BarInTheWay { area }) => step_aside(&app, area),
+            Ok(EventKind::TaskEnded { .. } | EventKind::Stopped { .. }) => step_back(&app),
+            Ok(_) | Err(RecvError::Lagged(_)) => {}
+            Err(RecvError::Closed) => return,
+        }
+    }
 }
 
 // ---- Settings -------------------------------------------------------------
@@ -397,6 +480,17 @@ pub fn show_marks(app: &AppHandle, marks: &[Mark]) {
     let start_watching = current.is_empty() && !marks.is_empty();
     *current = marks.to_vec();
     drop(current);
+    #[cfg(target_os = "linux")]
+    if panels(app).is_some() {
+        // The desktop lets exactly these areas catch a click.
+        for (i, (corner, _)) in locked(&state.shell.monitors).iter().enumerate() {
+            let buttons = marks.iter().map(|m| close_button(m.area, *corner)).collect();
+            if let Some(w) = app.get_webview_window(&format!("overlay-{i}")) {
+                panel::catch_clicks(&w, buttons);
+            }
+        }
+        return;
+    }
     if start_watching {
         let app = app.clone();
         tauri::async_runtime::spawn(async move { watch_close_buttons(&app).await });
@@ -410,34 +504,16 @@ async fn watch_close_buttons(app: &AppHandle) {
     loop {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         let marks = locked(&app.state::<App>().shell.marks).clone();
-        let target = match panels(app).and_then(|h| h.cursor()) {
-            Some(p) => {
-                let (x, y) = (f64::from(p.x), f64::from(p.y));
-                let hit = marks.iter().any(|m| on_close_button(m.area, 1.0, x, y));
-                let state = app.state::<App>();
-                let all = locked(&state.shell.monitors);
-                let on = all.iter().position(|(corner, size)| {
-                    let (w, h) = (size.width.cast_signed(), size.height.cast_signed());
-                    Rect::new(corner.x, corner.y, w, h).contains(p)
-                });
-                on.filter(|_| hit).map(|i| format!("overlay-{i}"))
-            }
-            None => check("cursor", app.cursor_position()).and_then(|p| {
-                app.webview_windows().into_iter().find_map(|(label, w)| {
-                    label.strip_prefix("overlay-")?;
-                    let scale = check("scale", w.scale_factor())?;
-                    marks.iter().any(|m| on_close_button(m.area, scale, p.x, p.y)).then_some(label)
-                })
-            }),
-        };
+        let target = check("cursor", app.cursor_position()).and_then(|p| {
+            app.webview_windows().into_iter().find_map(|(label, w)| {
+                label.strip_prefix("overlay-")?;
+                let scale = check("scale", w.scale_factor())?;
+                marks.iter().any(|m| on_close_button(m.area, scale, p.x, p.y)).then_some(label)
+            })
+        });
         if target != open {
             for (label, clickable) in [(&open, false), (&target, true)] {
                 if let Some(w) = label.as_ref().and_then(|l| app.get_webview_window(l)) {
-                    #[cfg(target_os = "linux")]
-                    if panels(app).is_some() {
-                        panel::catch_clicks(&w, clickable);
-                        continue;
-                    }
                     check("overlay", w.set_ignore_cursor_events(!clickable));
                 }
             }
@@ -447,6 +523,15 @@ async fn watch_close_buttons(app: &AppHandle) {
             return;
         }
     }
+}
+
+/// The same place as in `on_close_button`, as seen from the corner of a monitor.
+#[cfg(target_os = "linux")]
+fn close_button(area: Rect, corner: PhysicalPosition<i32>) -> Rect {
+    #[expect(clippy::cast_possible_truncation, reason = "a small number")]
+    let size = CLOSE as i32;
+    let (x, y) = (area.right() - corner.x, area.y - corner.y);
+    Rect::new(x - size / 2, y - size / 2, size, size)
 }
 
 /// The button sits on the top right corner of the mark.
@@ -549,6 +634,19 @@ fn register_with_kde(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_bar_finds_a_place_that_covers_nothing_of_the_target() {
+        let (screen, bar) = (Rect::new(1920, 0, 1536, 864), (640, 340));
+        let place = |target| free_place(screen, bar, target, 16).map(|p| (p.x, p.y));
+        // The search field of a page, at the top.
+        assert_eq!(place(Rect::new(2500, 20, 400, 30)), Some((2368, 508)));
+        // A button at the bottom.
+        assert_eq!(place(Rect::new(2500, 800, 100, 30)), Some((2368, 16)));
+        // A tall list in the middle.
+        assert_eq!(place(Rect::new(2600, 0, 300, 864)), Some((1936, 508)));
+        assert_eq!(place(screen), None, "then the agent says that it cannot do it");
+    }
 
     #[test]
     fn only_our_own_pages_open() {

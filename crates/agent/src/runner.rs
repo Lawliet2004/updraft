@@ -39,6 +39,8 @@ const COMPUTER: &str = if cfg!(target_os = "linux") {
 };
 const TOOLS: &str = include_str!("../prompts/tools.json");
 
+/// How long the bar may take to get out of the way.
+const MAKE_ROOM: Duration = Duration::from_millis(700);
 const QUIET: Duration = Duration::from_millis(80);
 const SETTLE_LIMIT: Duration = Duration::from_millis(1500);
 /// How long a visible loading indicator may extend the wait.
@@ -103,13 +105,13 @@ struct Batch {
     /// Set once the rest of the batch must not run.
     broken: Option<String>,
     missed_target: bool,
+    scrolled: bool,
     before: Option<UiTree>,
 }
 
 impl Runner {
     pub fn new(shared: Arc<Shared>, id: TaskId, token: CancellationToken, goal: String) -> Self {
-        let exec =
-            Executor { desktop: shared.deps.desktop.clone(), gate: shared.deps.gate.clone() };
+        let exec = Executor::new(shared.deps.desktop.clone(), shared.deps.gate.clone());
         Self {
             shared,
             id,
@@ -197,21 +199,19 @@ impl Runner {
     }
 
     /// Tier 0. Returns `None` if a model should try after all.
-    async fn run_locally(&mut self, actions: Vec<Action>) -> Result<Option<Finish>, End> {
-        self.observe().await?;
+    async fn run_locally(&mut self, mut actions: Vec<Action>) -> Result<Option<Finish>, End> {
         let mut batch = Batch::default();
-        for (index, action) in (0..).zip(actions) {
-            let id = ActionId { response: "local".into(), call: self.id.0.to_string(), index };
-            match self.act(id, action.clone(), &mut batch).await {
-                Ok(()) => {}
+        let mut index = 0;
+        loop {
+            match self.run_simple(&actions, &mut index, &mut batch).await {
+                Ok(()) => break,
                 Err(Break::End(end)) => return Err(end),
                 Err(Break::User) => {
                     self.wait_for_turn().await?;
-                    return Ok(None);
+                    // The user took over and then gave another simple command.
+                    let Some((goal, next)) = self.shared.new_command() else { return Ok(None) };
+                    (self.goal, actions, batch) = (goal, next, Batch::default());
                 }
-            }
-            if batch.broken.is_some() {
-                break;
             }
         }
         if batch.broken.is_some() && batch.ids.is_empty() {
@@ -231,6 +231,28 @@ impl Runner {
                 Finish { status: Status::CouldNotDo, summary: why, evidence: String::new() }
             }
         }))
+    }
+
+    /// Runs the actions of one simple command, until the user interrupts.
+    async fn run_simple(
+        &mut self,
+        actions: &[Action],
+        index: &mut u32,
+        batch: &mut Batch,
+    ) -> Result<(), Break> {
+        self.step = self.shared.begin_local_step(self.id, &self.token)?;
+        self.observe().await.map_err(Break::End)?;
+        for action in actions {
+            // Never the same number twice, because each number runs only once.
+            let call = self.id.0.to_string();
+            let id = ActionId { response: "local".into(), call, index: *index };
+            *index += 1;
+            self.act(id, action.clone(), batch).await?;
+            if batch.broken.is_some() {
+                break;
+            }
+        }
+        Ok(())
     }
 
     /// Waits while the user has control or the task is paused.
@@ -286,9 +308,7 @@ impl Runner {
                 return Err(End::Stopped);
             }
             let start = Instant::now();
-            let (changes, read) = self
-                .blocking(|e| (e.desktop.change_count(), e.desktop.read_tree(READ_LIMIT)))
-                .await?;
+            let (changes, read) = self.blocking(|e| (e.desktop.change_count(), e.read())).await?;
             let mut tree = match read {
                 Ok(tree) => tree,
                 Err(PlatformError::NoWindow) => empty_desktop(),
@@ -755,6 +775,7 @@ impl Runner {
         self.publish(EventKind::ActionStarted { id: id.clone() });
         let start = Instant::now();
         let quick = action.sends_input();
+        batch.scrolled |= action.scrolls();
         let result = self
             .blocking(move |e| {
                 let result = e.perform(permit, &action, &at);
@@ -800,8 +821,21 @@ impl Runner {
 
     async fn resolve(&self, action: &Action) -> Result<Resolved, Result<ExecError, End>> {
         let Some(seen) = self.latest.clone() else { return Err(Err(End::Stopped)) };
-        let (action, images) = (action.clone(), self.images.clone());
-        self.blocking(move |e| e.resolve(&action, &seen, &images)).await.map_err(Err)?.map_err(Ok)
+        let mut asked: Option<Instant> = None;
+        loop {
+            let (action, seen, images) = (action.clone(), seen.clone(), self.images.clone());
+            let found = self.blocking(move |e| e.resolve(&action, &seen, &images)).await;
+            match found.map_err(Err)? {
+                Err(ExecError::Covered(area)) if asked.is_none_or(|t| t.elapsed() < MAKE_ROOM) => {
+                    if asked.is_none() {
+                        asked = Some(Instant::now());
+                        self.publish(EventKind::BarInTheWay { area });
+                    }
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
+                found => return found.map_err(Ok),
+            }
+        }
     }
 
     /// Shows the card and waits, for as long as it takes. No input can be sent
@@ -943,7 +977,7 @@ impl Runner {
     ) -> Result<(Vec<Value>, String), Break> {
         if !batch.ids.is_empty() {
             self.shared.advance(self.id, Trigger::BatchEnded)?;
-            self.settle().await?;
+            self.settle(batch.scrolled).await?;
         }
         let before = self.latest.take();
         let expect = answer.expect.as_ref().filter(|_| !batch.ids.is_empty());
@@ -1005,11 +1039,15 @@ impl Runner {
         Ok((parts, format!("{}{mark}", batch.labels.join(", "))))
     }
 
-    async fn settle(&mut self) -> Result<(), Break> {
+    async fn settle(&mut self, scrolled: bool) -> Result<(), Break> {
         let step = self.step.clone();
         self.blocking(move |e| e.settle(QUIET, SETTLE_LIMIT, || step.is_cancelled()))
             .await
             .map_err(Break::End)?;
+        if scrolled {
+            // Otherwise the model sees where things were on the way.
+            self.blocking(|e| e.rest()).await.map_err(Break::End)?;
+        }
         if self.step.is_cancelled() {
             return Err(Break::User);
         }

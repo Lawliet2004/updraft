@@ -25,8 +25,8 @@ use std::{
 
 use updraft_core::{Point, Rect};
 use updraft_platform::{
-    Capture, CaptureArea, Chord, Clip, Desktop, Frame, InputEvent, InputSink, PlatformError,
-    Signal, UiTree, WindowInfo,
+    CHROMIUM_LAG, Capture, CaptureArea, Chord, Clip, Desktop, Frame, InputEvent, InputSink,
+    PlatformError, Signal, UiTree, WindowInfo,
 };
 
 pub use shortcuts::{Press, Shortcuts};
@@ -97,9 +97,9 @@ impl Linux {
         self.0.kwin.focus(&self.0.bus, window)
     }
 
-    /// Gives the keyboard to our own panel with this layer-shell name.
-    pub fn focus_panel(&self, name: &str) -> bool {
-        self.0.kwin.focus_panel(&self.0.bus, name)
+    /// Gives the keyboard to our bar.
+    pub fn focus_bar(&self) -> bool {
+        self.0.kwin.focus_bar(&self.0.bus)
     }
 
     pub fn cursor(&self) -> Point {
@@ -137,7 +137,7 @@ impl InputSink for Linux {
 
     fn lend_clipboard(&self, text: &str) -> Result<Option<Box<dyn Clip>>, PlatformError> {
         let front = self.0.kwin.active().ok_or(PlatformError::NoWindow)?;
-        if !clipboard::needs_paste(front.pid) {
+        if !clipboard::is_chromium(front.pid) {
             return Ok(None);
         }
         Ok(Some(Box::new(clipboard::Loan::new(text)?)))
@@ -149,6 +149,12 @@ impl Desktop for Linux {
         let windows = self.0.kwin.windows();
         let front = self.0.kwin.active().ok_or(PlatformError::NoWindow)?;
         self.0.tree.read(&self.0.bus, &front, &windows, limit)
+    }
+
+    fn position_lag(&self) -> Duration {
+        let front = self.0.kwin.active();
+        let late = front.is_some_and(|w| clipboard::is_chromium(w.pid));
+        if late { CHROMIUM_LAG } else { Duration::ZERO }
     }
 
     fn active_window(&self) -> Result<WindowInfo, PlatformError> {

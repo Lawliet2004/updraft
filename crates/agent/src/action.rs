@@ -146,6 +146,16 @@ impl Action {
         }
     }
 
+    /// Whether it moves what a window shows.
+    pub fn scrolls(&self) -> bool {
+        const KEYS: [&str; 5] = ["pageup", "pagedown", "home", "end", "space"];
+        match self {
+            Self::Scroll { .. } => true,
+            Self::Key { keys } => keys.rsplit('+').next().is_some_and(|k| KEYS.contains(&k)),
+            _ => false,
+        }
+    }
+
     pub fn sends_input(&self) -> bool {
         !matches!(self, Self::Wait { .. } | Self::Annotate { .. } | Self::ClearAnnotations {})
     }

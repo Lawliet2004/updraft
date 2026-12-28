@@ -70,6 +70,7 @@ export type EventKind =
   | { type: "action_ended"; id: ActionId; outcome: Outcome; ms: number }
   | { type: "checked"; actions: ActionId[]; passed: boolean | null; expected: string }
   | { type: "waiting_for_app"; app: string }
+  | { type: "bar_in_the_way"; area: Rect }
   | {
       type: "annotated";
       id: ActionId;

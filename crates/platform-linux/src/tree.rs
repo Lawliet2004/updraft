@@ -733,7 +733,6 @@ mod tests {
             id: String::new(),
             title: String::new(),
             app: String::new(),
-            class: String::new(),
             pid: 1,
             frame: client,
             client,

@@ -17,10 +17,11 @@ use windows::{
             },
         },
         UI::WindowsAndMessaging::{
-            EnumChildWindows, EnumWindows, GA_ROOT, GetAncestor, GetForegroundWindow,
-            GetSystemMetrics, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
-            IsWindowVisible, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
-            SM_YVIRTUALSCREEN, SetForegroundWindow, WindowFromPoint,
+            EnumChildWindows, EnumWindows, GA_ROOT, GetAncestor, GetClassNameW,
+            GetForegroundWindow, GetSystemMetrics, GetWindowRect, GetWindowTextW,
+            GetWindowThreadProcessId, IsIconic, IsWindowVisible, SM_CXVIRTUALSCREEN,
+            SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SetForegroundWindow,
+            WindowFromPoint,
         },
     },
     core::{BOOL, PWSTR},
@@ -179,6 +180,15 @@ fn store_app_process(window: HWND, host: u32) -> Option<u32> {
     // SAFETY: `look` matches the pointer that is passed along.
     let _ = unsafe { EnumChildWindows(Some(window), Some(look), LPARAM(&raw mut found as isize)) };
     found.1
+}
+
+/// Whether Chrome, or a program built on it, is in front.
+pub(crate) fn is_chromium() -> bool {
+    let mut name = [0u16; 64];
+    // SAFETY: the buffer is ours, and an old window handle is only an error.
+    let len = unsafe { GetClassNameW(GetForegroundWindow(), &mut name) };
+    let len = usize::try_from(len).unwrap_or(0);
+    String::from_utf16_lossy(&name[..len]).starts_with("Chrome_WidgetWin")
 }
 
 fn exe_name(pid: u32) -> String {
