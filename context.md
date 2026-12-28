@@ -15,7 +15,7 @@ prompt; decisions that differ from it are in `docs/DECISIONS.md`.
 | `crates/providers` | Responses API over HTTP and WebSocket, replay, spend cap |
 | `crates/policy` | Decides: free, ask, leave to the user, or refuse |
 | `crates/agent` | The loop: snapshot, model, policy, action, check |
-| `crates/voice` | Microphone, speech detection, recognition, corrections |
+| `crates/voice` | Microphone, echo filter, speech detection, recognition, corrections, spoken replies |
 | `crates/eval` | 40 real tasks with checks, a scripted solver, reports |
 | `crates/testkit` | Mock HTTP server, for tests only |
 | `apps/desktop` | The app. `src-tauri` is the Rust side, `src` the windows |

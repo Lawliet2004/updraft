@@ -25,8 +25,10 @@ can stop it, correct it or take over at any moment.
   always left to you.
 - **Your choice of model**: your ChatGPT plan, an OpenAI API key, or a server
   that speaks the same Responses API, also on your own computer.
-- **Voice stays on your computer.** Speech is turned into text locally, and only
-  the text is used.
+- **Talk with it, for free.** Click the microphone and speak. Replies are read
+  out, and you can interrupt them. All of it runs on your computer: no sound is
+  sent or saved, and only the text is used. It is not the voice of ChatGPT, which
+  OpenAI does not offer to other apps.
 - **No telemetry, and no server of ours.**
 
 ## Use it
@@ -36,7 +38,8 @@ can stop it, correct it or take over at any moment.
 | Ctrl+Alt+Space | Open the bar |
 | Esc twice, or Ctrl+Alt+Backspace | Stop everything |
 | Ctrl+Alt+Enter | Continue after a pause |
-| Ctrl+Alt+V (hold) | Talk, when voice is on |
+| Microphone in the bar | Set up voice, then talk without holding a key |
+| Ctrl+Alt+V (hold) | Talk only while it is held |
 
 All of them can be changed in the settings.
 

@@ -88,8 +88,9 @@ runs, words that were heard but not understood pause it (push-to-talk only).
 ## 21. A spoken word can never approve anything
 Someone else, or a video, could say "yes". Approving needs a click or a key.
 
-## 22. No spoken answers in hands-free mode
-The microphone would hear them as a request.
+## 22. No spoken answers in hands-free mode without an echo filter
+The microphone would hear them as a request. Since Decision 41 Linux has a
+filter. If it cannot start, replies stay silent and the bar says why.
 
 ## 23. The speech model stays in memory while voice is on
 Loading takes seconds. It uses about 960 MB, and nothing while voice is off.
@@ -176,3 +177,35 @@ true place in Chrome and programs built on it, and marks are hidden until then.
 ## 39. No AppImage
 KDE gives an app its rights by its installed menu entry, which an AppImage does
 not have. The `.deb` brings one for the menu and one for the portal.
+
+## 40. Talking is free and local, not the voice of ChatGPT (2026-12-29)
+The owner wanted the voice conversation that ChatGPT Plus has. OpenAI gives the
+plan to other apps only through the Responses API, which takes text and pictures.
+Its voice needs a paid API key. The owner chose the free way: the app listens and
+speaks with models on this computer, and the plan is used for the thinking.
+
+The microphone is always in the bar. The first click explains what will happen and
+names the size. Only then are hands-free mode and spoken replies turned on. The
+defaults in the settings stay "off" and push-to-talk.
+
+## 41. The microphone does not hear the app itself
+While a reply is read out, the user can interrupt it by speaking. The app loads
+PipeWire's echo filter (WebRTC) into itself, only while the microphone stays open,
+and changes no setting of the system. Its noise and transient suppression are off:
+with them 57% of the words over a reply were wrong, without them 41% (12 commands,
+loud echo). Rejected: a filter of our own, and stopping to listen during a reply.
+
+If somebody speaks over a reply and only words of that reply are understood, the
+app asks to say it again instead of obeying itself.
+
+## 42. The voice for replies runs in the core
+The web view of Linux has no speech output, so "Read replies out loud" never
+worked there. Supertonic 3 (129 MB, English and Hindi among 31 languages) reads
+them out. It has no Bengali. Its code is MIT and its model OpenRAIL-M, a licence
+that restricts some uses. The app shows its name before the download. Rejected:
+Piper, which needs espeak-ng, a GPL library.
+
+Simple commands such as "scroll down" get no spoken answer when they worked.
+
+## 43. Closing the bar turns the microphone off
+Without the bar nobody could see that it is on.

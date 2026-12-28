@@ -48,7 +48,8 @@ a model that is completely fooled and does what the attacker wants.
 | A dropped connection repeats an action | Every action has an ID and runs at most once. After an error the screen is read again and nothing is replayed | `a_broken_stream_never_repeats_an_action` |
 | Tokens are stolen | They stay in the Rust core, encrypted by the system (DPAPI, Secret Service). They never reach the web view, addresses or logs. `Debug` output is hidden | `crates/auth` |
 | Another page completes our sign-in | PKCE, `state` and `nonce` are checked; the callback listens only on 127.0.0.1 and only while signing in | `crates/auth/tests/flow.rs` |
-| Somebody else in the room, or a video, gives a command | Push-to-talk is the default: the microphone is open only while the key is held. A spoken word can never approve anything; that needs a click or a key | `crates/voice`, `speech.rs` |
+| Somebody else in the room, or a video, gives a command | Push-to-talk is the default. An open microphone needs a click, is shown in the bar, and goes off when the bar is closed. A spoken word can never approve anything; that needs a click or a key | `crates/voice`, `speech.rs` |
+| The app hears its own voice and obeys it | An echo filter, and words of the reply itself are refused. Without the filter it stays silent | `its_own_voice_is_never_a_command` |
 | A correction comes too late ("click A, no wait, click B") | Nothing runs before the sentence has ended, and corrections are resolved first | `correct.rs`, [VOICE.md](VOICE.md) |
 | A speech model or library was changed by somebody | Every download has a pinned SHA-256 and is deleted if it does not fit | `models.rs`, `tools/speech-libs.sh` |
 | The app crashes while a key is held | Shortcuts and clicks reach Windows in one piece, so there is no moment with a key held. A crash releases the rest | `a_shortcut_that_fails_halfway_is_still_released` |
@@ -68,9 +69,11 @@ These are known and not solved. Please do not read the table above as "safe".
 - **Pictures contain everything that is visible** in the active window, including
   things that the text snapshot would leave out. Only password fields, blocked
   apps and background browsers are blacked out.
-- **Hands-free mode hears everybody.** With it on, anyone near the microphone,
-  or a loud video, can start a task. Approvals still need a click. It is off by
-  default.
+- **An open microphone hears everybody.** While it is on, anyone near it can start
+  a task. Sound from this computer is filtered out, but not perfectly, so a loud
+  video could still do it. Approvals always need a click. It is off by default.
+- **Words over a spoken reply are understood badly.** The first word is often
+  wrong. The bar shows what was understood, and serious steps still need a click.
 - **Linux: Ctrl during a stop.** While the agent types without a pause and you
   press Ctrl, one letter can meet your Ctrl before the agent notices you: 6 in
   100 tries, for example a "w" that closes a tab. The stop key Ctrl+Alt+Backspace

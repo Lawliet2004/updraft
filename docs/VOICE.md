@@ -37,15 +37,49 @@ The target is 350 ms (p50) and 700 ms (p95).
 - English and Hindi use about half a second of work for a second of sound, only
   while someone speaks. Silence costs only the speech detector.
 
+The app keeps 0.64 s of sound from before it notices speech. With 0.32 s, as in
+the table, soft first letters were lost. With 0.64 s the errors fell from 14.3% to
+12.0% (30 English commands), and from 28.9% to 23.9% (30 corrections).
+
+## Replies, and talking over them
+
+Supertonic 3, two threads, measured with `crates/voice/examples/talk.rs`:
+
+- The first sound comes 0.28 to 0.48 s after the text. A second of sound takes
+  0.14 to 0.23 s of work. In the app, a reply began 1.4 s after the last word of
+  the request, with a model that answers at once. 0.7 s of that is waiting to be
+  sure that the sentence is over.
+- The recogniser understood the English voice without a mistake in a text of 60
+  words, and 12 of 13 Hindi words. No person has judged how it sounds.
+
+**Interrupting** was tested in a simulated room, `tools/linux-talk-test.sh`: the
+loudspeaker reaches the microphone with reverberation, and a recorded voice
+speaks over the reply. 15 commands, 66 words:
+
+| | Word errors | First word wrong |
+| --- | --- | --- |
+| Moderate echo, a quarter of what is played | 19.7% | 4 of 15 |
+| Loud echo, as loud as the person | 36.4% | 10 of 15 |
+
+- The same voices without a reply have 12% word errors.
+- The reply falls silent about 0.4 to 0.6 s after the first sound of the person.
+- **It never took its own voice for the user's**, in any run.
+- So interrupting works, but the first word can be wrong. Short commands should be
+  said after the reply, or begin with a word that does not matter ("Okay, ...").
+
+A real loudspeaker distorts, and sound effects of the system are not in what the
+filter knows. How well it works on a real laptop has not been tested.
+
 ## "Click A, no wait, click B"
 
 30 recordings with different voices, speeds, pauses (0 to 500 ms) and noise:
-27 became "click B" on this computer, 3 went to the model with all the words,
+25 became "click B" on this computer, 5 went to the model with other words,
 **0 would have clicked A**.
 
 ## Saying "stop"
 
-A single short word is the hardest case. Of 30 synthetic recordings:
+A single short word is the hardest case. Of 30 synthetic recordings (with 0.32 s
+of sound from before; the large model alone is better with 0.64 s):
 
 | | noticed |
 | --- | --- |
@@ -64,5 +98,6 @@ A single short word is the hardest case. Of 30 synthetic recordings:
 
 - 30 phrases per language spoken by the owner, on the reference PC with its own
   microphone, also under Windows. The gate of milestone 6 stays open until then.
-- The time to open the microphone is not measured. The first word could be cut
-  off if it is long.
+- The microphone with the filter was open after 60 to 70 ms in the simulated room.
+  A real one can take longer.
+- Talking over a reply with a real loudspeaker.

@@ -43,7 +43,9 @@ stays down, or a click after a stop.
 | End the screen sharing in the KDE panel during a task | Pause or fail, and click nothing |
 | Lock the screen during a task | Pause or fail, and click nothing after unlocking |
 | With two monitors: a task on each | Click and draw marks in the right place |
-| Hold Ctrl+Alt+V and speak, with voice turned on | Write what you said, and do it |
+| Click the microphone, set it up, click "Start talking" and speak | Write what you said, and do it |
+| Ask something, and talk while the answer is read out | Fall silent, and do what you said |
+| Close the bar with Esc | Turn the microphone off (KDE shows it in the panel) |
 
 ## The automatic tests
 
@@ -54,6 +56,8 @@ never touch your desktop**, so you can go on working.
 |---|---|
 | `tools/check.sh` | Unit tests and lints |
 | `tools/linux-app-test.sh` | Plays a user in the real app: types into the bar, clicks, takes over, approves. First run `npx tauri build --debug --no-bundle` in `apps/desktop` |
+| `tools/linux-app-test.sh voice` | Talks to the real app in a simulated room. Needs the models and recordings, see the top of the file |
+| `tools/linux-talk-test.sh` | Measures how well talking over a reply works |
 | `tools/linux-eval.sh` | The 40 tasks and 6 more in Kate and Dolphin, with real mouse and keyboard input |
 | `tools/linux-session.sh <command>` | Runs any command in such a session |
 
@@ -65,6 +69,7 @@ never touch your desktop**, so you can go on working.
 | Pictures of the screen | The same portal, over PipeWire | The same question |
 | Windows and pointer | A script in KWin | None |
 | Text and buttons of a window | Accessibility (AT-SPI) | None |
+| Hear you, but not itself | PipeWire, with its echo filter (`libspa-0.2-modules`) | None |
 | Notice that you did something | KWin says *that* there was input, not what | None |
 
 It never needs administrator rights, and never the `input` group.
