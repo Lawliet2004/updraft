@@ -16,7 +16,7 @@ has been used yet: its answers came from a script.
 | 4 Safety | Policy, approvals, injection tests, app rules, threat model | **Built, all tests pass.** Approve and Cancel work in the real app. Not tried with a real model |
 | 5 Overlay | Marks follow scrolling; a correction without a restart | **Passed**, with scripted answers. In Chrome a mark hides while the page moves and is back after 0.8 to 1.7 s |
 | 6 Voice | "Click A, no wait, click B" never clicks A in 30 trials | **Half.** 0 of 30 with recordings. Talking without a key, spoken replies and interrupting them work in the real app, in a simulated room. Open: a real microphone and loudspeaker. Bengali is too slow and has no voice |
-| 7 Package | Clean install; two hours without a leak or a stuck key | **Open.** The unpacked package passed all 36 checks. Two hours on the real backend: 4,480 tasks, 0 failed, memory +1.8 MB. A real `apt install` is not done |
+| 7 Package | Clean install; two hours without a leak or a stuck key | **Open.** The unpacked package passed all 46 checks. Two hours on the real backend: 4,480 tasks, 0 failed, memory +1.8 MB. A real `apt install` is not done |
 | 8 Linux, macOS | X11 and Wayland, then macOS | **KDE on Wayland works.** GNOME, X11 and macOS are not started |
 
 Windows: the code compiles, and nothing has run there.
