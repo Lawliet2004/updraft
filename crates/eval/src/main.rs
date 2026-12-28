@@ -30,7 +30,7 @@ struct Args {
     with: With,
     #[arg(long, value_enum, default_value = "routed")]
     mode: Mode,
-    /// "chrome" is invisible and works everywhere. "windows" uses the real screen
+    /// "chrome" is invisible and works everywhere. "desktop" uses the real screen
     #[arg(long, value_enum, default_value = "chrome")]
     screen: Where,
     /// single, multi, visual, guarded, native
@@ -70,7 +70,7 @@ enum Mode {
 #[derive(Clone, Copy, PartialEq, ValueEnum)]
 enum Where {
     Chrome,
-    Windows,
+    Desktop,
 }
 
 #[tokio::main]
@@ -117,6 +117,7 @@ async fn run(args: Args) -> Result<bool> {
             true => t.group != "native" || args.task.contains(&t.id),
             false => args.group.contains(&t.group),
         })
+        .filter(|t| t.fits_this_system())
         .cloned()
         .collect();
     if tasks.is_empty() {
@@ -133,12 +134,12 @@ async fn run(args: Args) -> Result<bool> {
         )
         .into());
     }
-    if args.screen == Where::Windows {
+    if args.screen == Where::Desktop {
         println!("The agent now uses your real screen. Press Esc twice to stop a task.");
         if tasks.iter().any(|t| t.group == "native") {
             println!(
-                "The Notepad and Explorer windows are sent to the model. Close private notes \
-                 first. These windows stay open afterwards."
+                "The windows of the editor and the file manager are sent to the model. Close \
+                 private files first."
             );
         }
     }
@@ -155,12 +156,13 @@ async fn run(args: Args) -> Result<bool> {
     };
     let screen = match args.screen {
         Where::Chrome => Screen::chrome().await?,
-        Where::Windows => Screen::windows().await?,
+        Where::Desktop => Screen::desktop().await?,
     };
     let title = match &provider {
         Some(_) => format!("{} (fast {}, best {})", name(&mode), models.fast, models.best),
         None => "Scripted solutions, no model".into(),
     };
+    let page = screen.page_size()?;
     let runner = Runner { suite, screen, models, choice };
     if let Some(minutes) = args.minutes {
         if provider.is_some() {
@@ -171,7 +173,7 @@ async fn run(args: Args) -> Result<bool> {
     let mut records: Vec<Record> = Vec::new();
     'all: for run in 1..=args.runs {
         for task in &tasks {
-            let solver = provider.clone().unwrap_or_else(|| Arc::new(Solver::new(task)));
+            let solver = provider.clone().unwrap_or_else(|| Arc::new(Solver::new(task, page)));
             let record = runner.run(task, solver, run).await?;
             let mark = if record.ok { "ok    " } else { "FAILED" };
             println!(
@@ -200,11 +202,11 @@ async fn run(args: Args) -> Result<bool> {
 /// Runs the scripted tasks again and again. Fails if any run fails, a key stays
 /// down, or the memory keeps growing.
 async fn soak(runner: &Runner, tasks: &[Task], limit: Duration) -> Result<bool> {
-    let start = Instant::now();
+    let (start, page) = (Instant::now(), runner.screen.page_size()?);
     let (mut runs, mut failed, mut memory) = (0u32, 0u32, Vec::new());
     while start.elapsed() < limit {
         for task in tasks {
-            let record = runner.run(task, Arc::new(Solver::new(task)), runs).await?;
+            let record = runner.run(task, Arc::new(Solver::new(task, page)), runs).await?;
             runs += 1;
             if !record.ok {
                 failed += 1;

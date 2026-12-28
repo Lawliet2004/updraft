@@ -1,6 +1,7 @@
 //! A desktop with one window: a real, invisible Chrome. The agent sees its
 //! accessibility tree and sends real mouse and keyboard events to it, but
 //! nothing on the user's own screen is read or touched. For tests only.
+//! It can also be an ordinary window, for tasks on the real screen.
 
 use std::{
     collections::HashMap,
@@ -122,27 +123,18 @@ fn find_chrome() -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-/// A visible window that shows one page. Closed when this is dropped.
-#[cfg(windows)]
-pub struct AppWindow(#[allow(dead_code, reason = "only its drop matters")] Process);
-
-#[cfg(windows)]
-impl AppWindow {
-    pub fn open(url: &str) -> Result<Self, PlatformError> {
-        let page = format!("--app={url}");
-        Process::start(&["--force-renderer-accessibility", "--window-size=1300,900", &page])
-            .map(Self)
-    }
-}
-
 impl Browser {
-    pub async fn start() -> Result<Self, PlatformError> {
+    /// An invisible browser, or an ordinary window on the real screen. Of that
+    /// one, only `show` and `page_size` are used.
+    pub async fn start(visible: bool) -> Result<Self, PlatformError> {
         let mut process = Process::start(&[
-            "--headless=new",
+            if visible { "--password-store=basic" } else { "--headless=new" },
             "--remote-debugging-port=0",
             "--disable-background-networking",
             "--hide-scrollbars",
             "--mute-audio",
+            // No warning about these options above the page.
+            "--test-type",
             // The agent may only see our own test pages.
             "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1",
             &format!("--window-size={},{}", SIZE.0, SIZE.1),
@@ -189,6 +181,9 @@ impl Browser {
                 browser.call(method, json!({}))?;
             }
             browser.call("Page.addScriptToEvaluateOnNewDocument", json!({"source": COUNTER}))?;
+            if visible {
+                return Ok(Value::Null);
+            }
             browser.call(
                 "Emulation.setDeviceMetricsOverride",
                 json!({"width": SIZE.0, "height": SIZE.1, "deviceScaleFactor": 1, "mobile": false}),
@@ -237,6 +232,12 @@ impl Browser {
             std::thread::sleep(Duration::from_millis(10));
         }
         Err(os(format!("{url} did not load")))
+    }
+
+    pub fn page_size(&self) -> Result<(f64, f64), PlatformError> {
+        let sizes = self.evaluate("[innerWidth, innerHeight]")?;
+        let at = |i: usize| sizes[i].as_f64().unwrap_or(1.0);
+        Ok((at(0), at(1)))
     }
 
     fn input(&self) -> MutexGuard<'_, Input> {

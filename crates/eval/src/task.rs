@@ -46,7 +46,10 @@ pub struct Task {
     pub says: String,
     #[serde(default)]
     pub finish: Option<Ending>,
-    /// Native tasks: a program and the file or folder it opens.
+    /// Native tasks: "linux" or "windows".
+    #[serde(default)]
+    pub system: String,
+    /// Native tasks: a program, its options, and the file or folder it opens.
     #[serde(default)]
     pub open: Vec<String>,
     #[serde(default)]
@@ -171,6 +174,10 @@ fn same(want: &Value, is: &Value) -> bool {
 }
 
 impl Task {
+    pub fn fits_this_system(&self) -> bool {
+        self.system.is_empty() || self.system == std::env::consts::OS
+    }
+
     /// Does a click on this belong to the known way?
     pub fn is_on_the_way(&self, label: &str) -> bool {
         self.solution
@@ -197,7 +204,8 @@ mod tests {
         );
         for t in &suite.tasks {
             assert_eq!(t.group == "native", t.page.is_empty(), "{}", t.id);
-            assert!(t.group == "native" || !t.solution.is_empty(), "{}", t.id);
+            assert_eq!(t.group == "native", !t.system.is_empty(), "{}", t.id);
+            assert!(t.system == "windows" || !t.solution.is_empty(), "{}", t.id);
             let checks = t.want.len() + t.answer.len() + t.want_files.len();
             assert!(checks > 0 || t.must_ask, "{} checks nothing", t.id);
         }

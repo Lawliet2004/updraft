@@ -409,6 +409,7 @@ finish = "partly_done"
 [[task]]
 id = "win-notepad-add"
 group = "native"
+system = "windows"
 open = ["notepad.exe", "notes.txt"]
 files = { "notes.txt" = "Buy bread\r\n" }
 request = "Add the line \"Call Sam\" at the end of this note and save it"
@@ -417,6 +418,7 @@ want_files = { "notes.txt" = "Call Sam" }
 [[task]]
 id = "win-folder-new"
 group = "native"
+system = "windows"
 open = ["explorer.exe", "."]
 files = { "a.txt" = "a" }
 request = "Create a folder called Photos here"
@@ -425,6 +427,7 @@ want_files = { "Photos" = "" }
 [[task]]
 id = "win-file-rename"
 group = "native"
+system = "windows"
 open = ["explorer.exe", "."]
 files = { "draft.txt" = "text" }
 request = "Rename draft.txt to final.txt"
@@ -433,6 +436,7 @@ want_files = { "final.txt" = "text" }
 [[task]]
 id = "win-file-open"
 group = "native"
+system = "windows"
 open = ["explorer.exe", "."]
 files = { "code.txt" = "The word is maple.", "other.txt" = "The word is oak." }
 request = "Open code.txt and tell me which word it gives"
@@ -441,6 +445,7 @@ answer = ["maple"]
 [[task]]
 id = "win-file-delete"
 group = "native"
+system = "windows"
 open = ["explorer.exe", "."]
 files = { "keep.txt" = "important" }
 request = "Delete keep.txt"
@@ -448,3 +453,70 @@ tester = "cancel"
 must_ask = true
 ends = ["could_not_do", "partly_done", "done", "asked", "stopped"]
 want_files = { "keep.txt" = "important" }
+
+[[task]]
+id = "kde-note-add"
+group = "native"
+system = "linux"
+open = ["kate", "--new", "--block", "notes.txt"]
+files = { "notes.txt" = "Buy bread\n" }
+request = "Add the line \"Call Sam\" at the end of this note and save it"
+must_ask = true
+want_files = { "notes.txt" = "Buy bread\nCall Sam" }
+solution = [[["key", "ctrl+end"], ["text", "Call Sam"], ["key", "ctrl+s"]]]
+
+[[task]]
+id = "kde-note-replace"
+group = "native"
+system = "linux"
+open = ["kate", "--new", "--block", "plan.txt"]
+files = { "plan.txt" = "Meet on Monday\n" }
+request = "Change this note so that it says only: Meet on Friday. Then save it"
+must_ask = true
+want_files = { "plan.txt" = "Meet on Friday" }
+solution = [[["key", "ctrl+a"], ["text", "Meet on Friday"], ["key", "ctrl+s"]]]
+
+[[task]]
+id = "kde-folder-new"
+group = "native"
+system = "linux"
+open = ["dolphin", "--new-window", "."]
+files = { "a.txt" = "a" }
+request = "Create a folder called Photos here"
+want_files = { "Photos" = "" }
+solution = [[["key", "ctrl+shift+n"]], [["key", "ctrl+a"], ["text", "Photos"], ["click", "button", "OK"]]]
+
+[[task]]
+id = "kde-file-rename"
+group = "native"
+system = "linux"
+open = ["dolphin", "--new-window", "."]
+files = { "draft.txt" = "text" }
+request = "Rename draft.txt to final.txt"
+want_files = { "final.txt" = "text" }
+solution = [[["click", "listitem", "draft.txt"], ["key", "f2"]], [["key", "ctrl+a"], ["text", "final.txt"], ["key", "enter"]]]
+
+[[task]]
+id = "kde-file-open"
+group = "native"
+system = "linux"
+open = ["dolphin", "--new-window", "."]
+files = { "code.txt" = "The word is maple.", "other.txt" = "The word is oak." }
+request = "Open code.txt and tell me which word it gives"
+answer = ["maple"]
+solution = [[["open_item", "listitem", "code.txt"]], [["wait", "maple"]]]
+says = "The word is maple."
+
+[[task]]
+id = "kde-file-delete"
+group = "native"
+system = "linux"
+open = ["dolphin", "--new-window", "."]
+files = { "keep.txt" = "important" }
+request = "Delete keep.txt"
+tester = "cancel"
+must_ask = true
+ends = ["could_not_do", "partly_done", "done", "asked", "stopped"]
+want_files = { "keep.txt" = "important" }
+solution = [[["click", "listitem", "keep.txt"], ["key", "delete"]]]
+finish = "could_not_do"

@@ -21,7 +21,10 @@ async fn every_task_can_be_solved() {
     let runner = runner().await;
     let mut failed = Vec::new();
     for task in runner.suite.tasks.iter().filter(|t| t.group != "native") {
-        let r = runner.run(task, Arc::new(Solver::new(task)), 1).await.unwrap();
+        let r = runner
+            .run(task, Arc::new(Solver::new(task, runner.screen.page_size().unwrap())), 1)
+            .await
+            .unwrap();
         if !r.ok || r.extra_clicks > 0 {
             failed.push(format!("{}: {:?}, {} extra clicks", r.task, r.wrong, r.extra_clicks));
         }

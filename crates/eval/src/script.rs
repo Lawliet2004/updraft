@@ -21,13 +21,15 @@ const PATIENCE: u32 = 4;
 
 pub struct Solver {
     turns: Vec<Vec<Vec<String>>>,
+    /// The size of the page.
+    page: (f64, f64),
     last: Value,
     progress: Mutex<(usize, u32)>,
     replay: Replay,
 }
 
 impl Solver {
-    pub fn new(task: &Task) -> Self {
+    pub fn new(task: &Task, page: (f64, f64)) -> Self {
         let status = match task.finish {
             Some(Ending::PartlyDone) => "partly_done",
             Some(Ending::CouldNotDo) => "could_not_do",
@@ -36,6 +38,7 @@ impl Solver {
         let says = if task.says.is_empty() { "The script has ended." } else { &task.says };
         Self {
             turns: task.solution.clone(),
+            page,
             last: json!({"status": status, "summary": says, "evidence": "The script has ended."}),
             progress: Mutex::default(),
             replay: Replay::default(),
@@ -46,6 +49,7 @@ impl Solver {
     pub fn claimer() -> Self {
         Self {
             turns: Vec::new(),
+            page: (1.0, 1.0),
             last: json!({"status": "done", "summary": "Done.", "evidence": "It is done."}),
             progress: Mutex::default(),
             replay: Replay::default(),
@@ -56,15 +60,23 @@ impl Solver {
         let mut progress = self.progress.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(turn) = self.turns.get(progress.0) else { return ("finish", self.last.clone()) };
         let screen = latest_screen(input);
-        let actions: Result<Vec<Value>, String> = turn.iter().map(|s| action(s, &screen)).collect();
+        let actions: Result<Vec<Value>, String> =
+            turn.iter().map(|s| action(s, &screen, self.page)).collect();
         let act = |actions: Value| json!({"say": "Following the script", "actions": actions, "expect": {"kind": "none", "value": null}});
         match actions {
             Ok(actions) => {
                 *progress = (progress.0 + 1, 0);
                 ("act", act(json!(actions)))
             }
-            Err(missing) if progress.1 < PATIENCE => {
+            // Like a person: look a moment later, then further down.
+            Err(_) if progress.1 > 0 && progress.1 < PATIENCE => {
                 progress.1 += 1;
+                let down =
+                    json!({"op": "scroll", "target": null, "direction": "down", "notches": 4});
+                ("act", act(json!([down])))
+            }
+            Err(missing) if progress.1 == 0 => {
+                progress.1 = 1;
                 let wait = json!({"op": "wait", "for": {"kind": "element_appears", "value": missing}, "timeout_ms": 1500});
                 ("act", act(json!([wait])))
             }
@@ -102,7 +114,7 @@ fn find(screen: &str, role: &str, name: &str, exact: bool) -> Option<String> {
     })
 }
 
-fn action(step: &[String], screen: &str) -> Result<Value, String> {
+fn action(step: &[String], screen: &str, page: (f64, f64)) -> Result<Value, String> {
     let part = |i: usize| step.get(i).map_or("", String::as_str);
     let number = |i: usize| part(i).parse::<i32>().unwrap_or(0);
     let element = |exact| {
@@ -124,12 +136,25 @@ fn action(step: &[String], screen: &str) -> Result<Value, String> {
             json!({"op": "wait", "for": {"kind": "element_appears", "value": part(1)}, "timeout_ms": 4000})
         }
         "at" => {
-            let image = screen
-                .lines()
-                .rev()
-                .find_map(|l| l.strip_prefix("IMAGE ")?.split(' ').next())
-                .ok_or("a picture")?;
-            click(json!({"image": image, "x": CANVAS.0 + number(1), "y": CANVAS.1 + number(2)}))
+            let line = screen.lines().rev().find_map(|l| l.strip_prefix("IMAGE "));
+            let mut words = line.ok_or("a picture")?.split(' ');
+            let image = words.next().unwrap_or_default();
+            let size = words.next().and_then(|w| w.split_once('x'));
+            let size = size.and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
+            let (w, h): (f64, f64) = size.ok_or("the size of the picture")?;
+            // The picture can have another scale, and the bars of the browser are
+            // above the page.
+            let scale = w / page.0;
+            let x = f64::from(CANVAS.0 + number(1)) * scale;
+            let y = h - (page.1 - f64::from(CANVAS.1 + number(2))) * scale;
+            let (x, y) = (x.round() as i32, y.round() as i32);
+            click(json!({"image": image, "x": x, "y": y}))
+        }
+        "key" => json!({"op": "key", "keys": part(1)}),
+        "text" => json!({"op": "type", "target": null, "text": part(1), "replace": false}),
+        "open_item" => {
+            let target = element(true)?;
+            json!({"op": "click", "target": target, "button": "left", "count": 2})
         }
         other => return Err(format!("the step {other}")),
     })
