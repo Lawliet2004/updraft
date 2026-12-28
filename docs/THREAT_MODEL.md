@@ -48,6 +48,10 @@ a model that is completely fooled and does what the attacker wants.
 | A dropped connection repeats an action | Every action has an ID and runs at most once. After an error the screen is read again and nothing is replayed | `a_broken_stream_never_repeats_an_action` |
 | Tokens are stolen | They stay in the Rust core, encrypted by the system (DPAPI, Secret Service). They never reach the web view, addresses or logs. `Debug` output is hidden | `crates/auth` |
 | Another page completes our sign-in | PKCE, `state` and `nonce` are checked; the callback listens only on 127.0.0.1 and only while signing in | `crates/auth/tests/flow.rs` |
+| Somebody else in the room, or a video, gives a command | Push-to-talk is the default: the microphone is open only while the key is held. A spoken word can never approve anything; that needs a click or a key | `crates/voice`, `speech.rs` |
+| A correction comes too late ("click A, no wait, click B") | Nothing runs before the sentence has ended, and corrections are resolved first | `correct.rs`, [VOICE.md](VOICE.md) |
+| A speech model or library was changed by somebody | Every download has a pinned SHA-256 and is deleted if it does not fit | `models.rs`, `tools/speech-libs.sh` |
+| The app crashes while a key is held | Shortcuts and clicks reach Windows in one piece, so there is no moment with a key held. A crash releases the rest | `a_shortcut_that_fails_halfway_is_still_released` |
 | Costs move to another account | The billing path is chosen by the user and shown with each request. On a limit the task pauses | `a_plan_limit_pauses_and_changes_nothing_else` |
 
 ## What remains
@@ -64,6 +68,13 @@ These are known and not solved. Please do not read the table above as "safe".
 - **Pictures contain everything that is visible** in the active window, including
   things that the text snapshot would leave out. Only password fields, blocked
   apps and background browsers are blacked out.
+- **Hands-free mode hears everybody.** With it on, anyone near the microphone,
+  or a loud video, can start a task. Approvals still need a click. It is off by
+  default.
+- **A forced end during a drag** can leave the mouse button down until the next
+  real click.
+- **The installer is not signed**, so Windows cannot tell who made it. Compare
+  the file with the one from the project's own release page.
 - **The provider sees the screen content that is sent.** The app shows when a
   picture is included and who gets it, but cannot control what happens there.
 - **On Linux without a keyring** tokens are in a file that only the user can read,

@@ -1,25 +1,83 @@
 # Updraft
 
-An open-source desktop agent that you can watch, interrupt and correct while it
-works. "Updraft" is a placeholder name.
+An open-source agent for your desktop. Type or say what you want. It reads the
+screen, clicks, types and scrolls, and shows every step while it happens. You
+can stop it, correct it or take over at any moment.
 
-**Status: early development. There is no usable app yet.** See
-[handoff.md](handoff.md) for what works today.
+"Updraft" is a placeholder name.
 
-## Try the probe
+> **Status: not ready for daily use.** The code is complete for Windows 11, but
+> it was written on Linux and has **not run on a real Windows PC yet**. No model
+> has been measured with it either. [handoff.md](handoff.md) lists what is
+> proven and what is not.
 
-The probe signs in with ChatGPT and records what your account can do.
+## What it does
+
+- **You see what it does.** Each step in the list is made from the action that
+  was really sent, not from what the model says.
+- **You stay in control.** Esc twice stops it. Touching the mouse or keyboard
+  pauses it, and it goes on only when you say so.
+- **It asks before anything serious**: sending, buying, deleting, installing,
+  accepting terms, saving over files. Passwords, codes and card numbers are
+  always left to you.
+- **Your choice of model**: your ChatGPT plan, an OpenAI API key, or a server
+  that speaks the same Responses API, also on your own computer.
+- **Voice stays on your computer.** Speech is turned into text locally, and only
+  the text is used.
+- **No telemetry, and no server of ours.**
+
+## Use it
+
+| Keys | What they do |
+|---|---|
+| Ctrl+Alt+Space | Open the bar |
+| Esc twice, or Ctrl+Alt+Backspace | Stop everything |
+| Ctrl+Alt+Enter | Continue after a pause |
+| Ctrl+Alt+V (hold) | Talk, when voice is on |
+
+All of them can be changed in the settings.
+
+**What is sent to the model provider:** your request, and the text of the window
+in front. A picture of that window is sent only when the text is not enough, and
+the bar shows when that happens. Password managers and banking sites are blocked
+by default, and you can set a rule for every app.
+
+**What is stored on your computer:** settings, the encrypted sign-in, a list of
+past steps without the text that was typed (can be turned off), and a small log
+without private content. Nothing that was seen on the screen is saved.
+
+Please read [what can still go wrong](docs/THREAT_MODEL.md#what-remains) before
+you use it with anything important.
+
+## Build it
+
+You need Rust, Node 24 and Git. On Windows also the Visual Studio C++ build
+tools, and Git Bash for the first script.
 
 ```
-cargo run -p updraft-probe -- login
-cargo run -p updraft-probe -- run
-cargo run -p updraft-probe -- bench
-cargo run -p updraft-probe -- logout
+tools/speech-libs.sh                         # once: the speech library
+cd apps/desktop && npm ci
+npx tauri build --bundles nsis               # Windows installer
+npx tauri dev                                # or run it from the source
 ```
 
-`run` sends about 15 short requests per model and `bench` sends 80 in total.
-Both use your ChatGPT plan's allowance, and both stop at the first usage limit.
+`tools/check.sh` runs every check that works on Linux. On Linux the app starts,
+and you can sign in and change settings, but it cannot control the desktop yet.
+
+| Document | What is in it |
+|---|---|
+| [context.md](context.md) | How the code is organised |
+| [docs/WINDOWS.md](docs/WINDOWS.md) | How to test it on a real Windows PC |
+| [docs/EVALS.md](docs/EVALS.md) | The 40 test tasks, and how to measure a model |
+| [docs/VOICE.md](docs/VOICE.md) | Voice measurements |
+| [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) | Risks and answers |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | Why things are as they are |
 
 ## Licence
 
-Apache-2.0. Not affiliated with OpenAI.
+Apache-2.0. The software inside the app is listed in
+[THIRD_PARTY.txt](THIRD_PARTY.txt).
+
+This project is not affiliated with or endorsed by OpenAI. ChatGPT and OpenAI
+are trademarks of OpenAI. Their marks appear only on the sign-in button and in
+messages about usage.

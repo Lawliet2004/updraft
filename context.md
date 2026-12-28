@@ -4,15 +4,39 @@ An open-source, real-time desktop agent: Rust core, Tauri 2 shell, React UI.
 Windows 11 first, then Linux, then macOS. The full spec is the owner's build
 prompt; decisions that differ from it are in `docs/DECISIONS.md`.
 
-| Crate | What it holds |
+| Folder | What it holds |
 |---|---|
-| `core` | IDs, geometry, event bus, state machine, settings |
-| `auth` | ChatGPT sign-in, refresh, sign-out, token storage |
-| `providers` | Responses API over HTTP and WebSocket, replay, spend cap |
-| `testkit` | Mock HTTP server, for tests only |
-| `tools/probe` | Milestone 0 command-line tool |
+| `crates/core` | IDs, geometry, event bus, state machine, settings |
+| `crates/platform` | What an operating system must offer; input gate; user detection |
+| `crates/platform-windows` | UI Automation, `SendInput`, hooks, pictures |
+| `crates/platform-fake` | A scripted desktop for tests |
+| `crates/auth` | ChatGPT sign-in, refresh, sign-out, token and key storage |
+| `crates/providers` | Responses API over HTTP and WebSocket, replay, spend cap |
+| `crates/policy` | Decides: free, ask, leave to the user, or refuse |
+| `crates/agent` | The loop: snapshot, model, policy, action, check |
+| `crates/voice` | Microphone, speech detection, recognition, corrections |
+| `crates/eval` | 40 real tasks with checks, a scripted solver, reports |
+| `crates/testkit` | Mock HTTP server, for tests only |
+| `apps/desktop` | The app. `src-tauri` is the Rust side, `src` the windows |
+| `tools/probe` | Signs in and finds out what the account can do |
+
+One task, from start to end: `commands::start` → `Agent::submit` → `Runner`
+reads the screen → `Router` picks a model → the answer is parsed while it
+arrives → each action goes through `Policy::judge` → `Executor` sends it through
+the `InputGate` → the screen is read again and checked → events go through the
+`EventBus` to the windows.
 
 Rules that are easy to break:
 - Tokens stay in `auth` and `providers`. `Secret::expose` marks every use.
-- Only the `Acting` state may send input.
+- Only the `Acting` state may send input. `InputGate` is the only way to do it.
 - Plan usage and API keys never replace each other without a click.
+- Labels in the timeline are made from the real action, never by the model.
+- Nothing seen on the screen goes to the disk or into the log.
+- `apps/desktop/src/fixtures/events.json` is the format of the events. After a
+  change, run the desktop tests with `UPDATE_FIXTURES=1`.
+
+Commands:
+- `tools/speech-libs.sh`: first, once. `tools/check.sh`: everything, 70 s.
+- `tools/smoke.sh`: the real app in a virtual desktop (needs KWin).
+- `cargo run -p updraft-eval`: the 40 tasks with scripted solutions.
+- `tools/licences.py`: after a dependency changed.
