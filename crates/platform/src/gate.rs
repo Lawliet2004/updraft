@@ -54,7 +54,7 @@ impl InputGate {
     pub fn open(&self) -> Permit {
         let _held = self.lock();
         let epoch = self.epoch.load(SeqCst);
-        let epoch = if epoch % 2 == 0 { epoch + 1 } else { epoch };
+        let epoch = if epoch.is_multiple_of(2) { epoch + 1 } else { epoch };
         self.epoch.store(epoch, SeqCst);
         Permit(epoch)
     }

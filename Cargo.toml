@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/platform", "crates/platform-fake", "crates/auth", "crates/providers", "crates/policy", "crates/agent", "crates/testkit", "tools/probe"]
+members = ["crates/core", "crates/platform", "crates/platform-fake", "crates/platform-windows", "crates/auth", "crates/providers", "crates/policy", "crates/agent", "crates/testkit", "tools/probe"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,6 +11,7 @@ license = "Apache-2.0"
 [workspace.dependencies]
 updraft-core = { path = "crates/core" }
 updraft-platform = { path = "crates/platform" }
+updraft-platform-windows = { path = "crates/platform-windows" }
 updraft-platform-fake = { path = "crates/platform-fake" }
 updraft-auth = { path = "crates/auth" }
 updraft-policy = { path = "crates/policy" }

@@ -928,14 +928,27 @@ impl Runner {
             self.settle().await?;
         }
         let before = self.latest.take();
-        self.observe().await.map_err(Break::End)?;
-        let Some(now) = &self.latest else { return Err(Break::End(End::Stopped)) };
-        let expect = answer.expect.as_ref();
-        let start = batch.before.as_ref().or(before.as_ref().map(|s| &s.tree));
-        let mut passed = match (expect, start) {
-            (Some(c), Some(b)) if !batch.ids.is_empty() => holds(c, b, &now.tree),
-            _ => None,
+        let expect = answer.expect.as_ref().filter(|_| !batch.ids.is_empty());
+        let start = batch.before.clone().or_else(|| before.as_ref().map(|s| s.tree.clone()));
+        let waiting_since = Instant::now();
+        // An app may need a moment to react, and not every app reports changes.
+        let mut passed = loop {
+            self.observe().await.map_err(Break::End)?;
+            let passed = match (expect, &start, &self.latest) {
+                (Some(c), Some(b), Some(now)) => holds(c, b, &now.tree),
+                _ => None,
+            };
+            let give_up = batch.broken.is_some() || waiting_since.elapsed() >= SETTLE_LIMIT;
+            if passed != Some(false) || give_up {
+                break passed;
+            }
+            tokio::select! {
+                biased;
+                () = self.step.cancelled() => return Err(Break::User),
+                () = tokio::time::sleep(Duration::from_millis(100)) => {}
+            }
         };
+        let changes = self.latest.as_ref().map_or(0, |now| now.changes);
         let expected = expect.map(ToString::to_string).unwrap_or_default();
         let mut text = String::from("RESULT\n");
         text.push_str(&batch.results.join("\n"));
@@ -950,7 +963,6 @@ impl Runner {
                 None => {}
             }
         }
-        let changes = now.changes;
         if !batch.ids.is_empty() {
             self.publish(EventKind::Checked { actions: batch.ids.clone(), passed, expected });
         }

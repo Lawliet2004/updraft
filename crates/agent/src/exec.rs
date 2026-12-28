@@ -107,12 +107,9 @@ impl Executor {
             Action::Drag { from, to } => (Some(from), Some(to)),
             _ => (None, None),
         };
-        // Reading again is cheap, and skipped when nothing moved.
-        let screen = if self.desktop.change_count() == seen.changes {
-            seen.tree.clone()
-        } else {
-            self.desktop.read_tree(READ_LIMIT)?
-        };
+        // Always read again. Some apps change without telling anyone, and a
+        // click on the wrong thing costs more than this read.
+        let screen = self.desktop.read_tree(READ_LIMIT)?;
         let find = |t: Option<&Target>| t.map(|t| self.find(t, seen, &screen, images)).transpose();
         Ok(Resolved { target: find(target)?, to: find(to)?, screen })
     }

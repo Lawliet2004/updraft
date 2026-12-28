@@ -2637,6 +2637,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "updraft-platform-windows"
+version = "0.1.0"
+dependencies = [
+ "tracing",
+ "updraft-core",
+ "updraft-platform",
+ "windows",
+]
+
+[[package]]
 name = "updraft-policy"
 version = "0.1.0"
 dependencies = [
