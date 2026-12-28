@@ -23,6 +23,7 @@ pub fn take(
     policy: &Policy,
     screen: &UiTree,
     full: bool,
+    around: Option<Rect>,
     id: String,
 ) -> Result<Picture, PlatformError> {
     let area = if full { CaptureArea::FullDesktop } else { CaptureArea::ActiveWindow };
@@ -41,7 +42,25 @@ pub fn take(
     for e in screen.elements.iter().filter(|e| e.password) {
         black_out(&mut frame, e.bounds, &[]);
     }
+    if let Some(area) = around.and_then(|r| {
+        let wide = Rect::new(r.x - 300, r.y - 200, r.w + 600, r.h + 400);
+        wide.intersection(frame.area)
+    }) {
+        frame = crop(&frame, area);
+    }
     encode(frame, id)
+}
+
+/// `area` must lie inside the frame.
+fn crop(frame: &Frame, area: Rect) -> Frame {
+    let row = |y: i32| {
+        let start = ((y - frame.area.y) as usize * frame.width as usize
+            + (area.x - frame.area.x) as usize)
+            * 3;
+        &frame.rgb[start..start + area.w as usize * 3]
+    };
+    let rgb = (area.y..area.bottom()).flat_map(row).copied().collect();
+    Frame { area, width: area.w.unsigned_abs(), height: area.h.unsigned_abs(), rgb }
 }
 
 fn is_browser(app: &str) -> bool {
@@ -96,6 +115,15 @@ mod tests {
         black_out(&mut f, Rect::new(-3, 0, 6, 1), &[Rect::new(0, 0, 2, 1)]);
         let lit: Vec<bool> = f.rgb.chunks(3).map(|p| p[0] == 9).collect();
         assert_eq!(lit, [true, true, false, false, false, true, true, false, true, true]);
+    }
+
+    #[test]
+    fn a_crop_keeps_the_right_pixels() {
+        let f =
+            Frame { area: Rect::new(10, 10, 4, 3), width: 4, height: 3, rgb: (0..36).collect() };
+        let c = crop(&f, Rect::new(12, 11, 2, 2));
+        assert_eq!(c.rgb, [18, 19, 20, 21, 22, 23, 30, 31, 32, 33, 34, 35]);
+        assert_eq!((c.width, c.height, c.area.x), (2, 2, 12));
     }
 
     #[test]

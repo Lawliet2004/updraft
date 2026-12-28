@@ -76,6 +76,16 @@ pub enum EventKind {
     WaitingForApp {
         app: String,
     },
+    /// The user asked to be shown something. Input is not sent for these.
+    Annotated {
+        id: ActionId,
+        shape: String,
+        /// The marked element, so that the mark can follow it.
+        element: Option<String>,
+        area: Rect,
+        text: Option<String>,
+    },
+    AnnotationsCleared,
     ApprovalAsked {
         request: ApprovalRequest,
     },
@@ -150,6 +160,8 @@ pub enum StopSource {
     GlobalKey,
     Button,
     Voice,
+    /// The user typed or said "stop".
+    Command,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
