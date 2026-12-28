@@ -208,4 +208,6 @@ Piper, which needs espeak-ng, a GPL library.
 Simple commands such as "scroll down" get no spoken answer when they worked.
 
 ## 43. Closing the bar turns the microphone off
-Without the bar nobody could see that it is on.
+Without the bar nobody could see that it is on. And when no sound has come from it
+for three seconds, because it was pulled out or the sound server ended, the bar
+does not say "on" any more.

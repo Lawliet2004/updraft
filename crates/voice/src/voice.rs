@@ -4,8 +4,9 @@
 use std::{
     any::Any,
     path::PathBuf,
-    sync::mpsc::{Receiver, Sender, channel},
+    sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel},
     thread::JoinHandle,
+    time::{Duration, Instant},
 };
 
 use crate::{
@@ -178,6 +179,11 @@ struct Session {
 
 const TAIL: usize = RATE as usize * 150 / 1000;
 
+/// An open microphone sends sound all the time, also in a silent room. The bar
+/// must not say that it listens when nothing arrives any more.
+const DEAD: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 3 });
+const DEAD_TEXT: &str = "The microphone stopped sending sound. Is it still connected?";
+
 fn run(
     own: &Sender<Message>,
     from: &Receiver<Message>,
@@ -188,7 +194,23 @@ fn run(
     let mut session: Option<Session> = None;
     let mut next = 0;
     let mut heard = Vec::new();
-    while let Ok(message) = from.recv() {
+    let mut last = Instant::now();
+    loop {
+        let message = if session.is_some() {
+            match from.recv_timeout(DEAD.saturating_sub(last.elapsed())) {
+                Err(RecvTimeoutError::Timeout) => {
+                    // It was pulled out, or the sound server has ended.
+                    session = None;
+                    on(VoiceEvent::Closed);
+                    on(VoiceEvent::Failed(DEAD_TEXT.into()));
+                    continue;
+                }
+                other => other.ok(),
+            }
+        } else {
+            from.recv().ok()
+        };
+        let Some(message) = message else { break };
         match message {
             Message::Quit => break,
             Message::Listen(mode) => {
@@ -204,6 +226,7 @@ fn run(
                 match opened {
                     Ok((detector, open)) => {
                         let filtered = open.filtered;
+                        last = Instant::now();
                         session = Some(Session {
                             id: next,
                             mode,
@@ -240,6 +263,7 @@ fn run(
             }
             Message::Sound(id, samples) => {
                 let Some(s) = session.as_mut().filter(|s| s.id == id) else { continue };
+                last = Instant::now();
                 s.rest.extend_from_slice(&samples);
                 let whole = s.rest.len() / FRAME * FRAME;
                 for frame in s.rest[..whole].as_chunks::<FRAME>().0 {
@@ -274,10 +298,7 @@ fn run(
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        sync::{Arc, Mutex},
-        time::Duration,
-    };
+    use std::sync::{Arc, Mutex};
 
     use super::*;
 
@@ -372,6 +393,22 @@ mod tests {
             rx.recv_timeout(WAIT).unwrap(),
             VoiceEvent::Failed("Microphone: unplugged".into())
         );
+    }
+
+    #[test]
+    fn a_microphone_that_falls_silent_for_good_is_not_shown_as_open() {
+        let (voice, fake, rx) = start();
+        voice.listen(Mode::HandsFree);
+        assert_eq!(rx.recv_timeout(WAIT).unwrap(), VoiceEvent::Opened { filtered: false });
+        // A quiet room still sends sound.
+        for _ in 0..6 {
+            fake.0.lock().unwrap()[0].send(vec![0.0; 3200]);
+            assert!(rx.recv_timeout(Duration::from_millis(200)).is_err());
+        }
+        assert_eq!(rx.recv_timeout(WAIT).unwrap(), VoiceEvent::Closed);
+        assert_eq!(rx.recv_timeout(WAIT).unwrap(), VoiceEvent::Failed(DEAD_TEXT.into()));
+        voice.listen(Mode::Hold);
+        assert_eq!(rx.recv_timeout(WAIT).unwrap(), VoiceEvent::Opened { filtered: false });
     }
 
     #[test]

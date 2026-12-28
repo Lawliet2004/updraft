@@ -734,6 +734,17 @@ mod user {
                 u.keys("escape");
                 want(until(2_000, || u.count(off) == 1), "it stayed on")
             });
+            self.test("a microphone that goes away is not shown as on", |u| {
+                u.click_in_bar("Speak")?;
+                want(until(3_000, || u.count(on) == 2), "it did not open again")?;
+                // The simulated air belongs to the microphone.
+                let air = format!("^pipewire -c {}/room.conf", u.lab.display());
+                std::process::Command::new("pkill").args(["-f", &air]).status().unwrap();
+                want(until(8_000, || u.count(off) == 2), "it stayed on")?;
+                u.bar_shows(&["Speak"], 1_500)?;
+                u.picture("voice-gone");
+                Ok(())
+            });
         }
 
         /// Our own windows are in no picture. For these tests they have to be.

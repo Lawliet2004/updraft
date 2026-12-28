@@ -108,9 +108,13 @@ impl Capture {
                 }
             })
             .map_err(failed)?;
-        let capture = Self { quit, thread: Some(thread) };
-        started.recv_timeout(LIMIT).map_err(|_| failed("it did not start"))??;
-        Ok(capture)
+        let mut capture = Self { quit, thread: Some(thread) };
+        if let Ok(result) = started.recv_timeout(LIMIT) {
+            return result.map(|()| capture);
+        }
+        // PipeWire does not answer, so waiting for the thread could take forever.
+        capture.thread = None;
+        Err(failed("it did not start"))
     }
 }
 
@@ -233,8 +237,10 @@ fn run(
                 let _ = open.try_send(Ok(()));
             }
             StreamState::Error(e) => {
-                if open.try_send(Err(failed(&e))).is_err() {
-                    broken.failed(failed(&e));
+                tracing::info!("microphone: {e}");
+                let gone = || failed("it is not connected any more");
+                if open.try_send(Err(gone())).is_err() {
+                    broken.failed(gone());
                 }
                 quit.quit();
             }
