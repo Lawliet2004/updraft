@@ -245,3 +245,58 @@ fn unknown_spots_need_approval_outside_drawing_apps() {
     assert_eq!(go("chrome.exe"), Class::Confirm);
     assert_eq!(go("mspaint.exe"), Class::Free);
 }
+
+#[test]
+fn buttons_that_do_not_look_like_buttons() {
+    for (role, name) in [
+        (Role::Text, "Send"),
+        (Role::Group, "Delete account"),
+        (Role::ListItem, "Delete"),
+        (Role::Button, "\u{27a4}"),
+        (Role::Button, "\u{405}end"),
+        (Role::Link, ""),
+        (Role::Group, ""),
+    ] {
+        assert_eq!(click_on("chrome.exe", role, name), Class::Confirm, "{role:?} {name:?}");
+    }
+    assert_eq!(click_on("chrome.exe", Role::Text, "Chapter one"), Class::Free);
+}
+
+#[test]
+fn typing_into_a_button_is_a_click() {
+    let p = Policy::default();
+    let s = screen("chrome.exe", None, None);
+    let send = element(Role::Button, "Send");
+    let v = p.judge(&Intent::Type { target: Some(&send), text: "x" }, &s);
+    assert_eq!(class(v), Class::Confirm);
+}
+
+#[test]
+fn single_keys_in_mail_are_commands() {
+    let gmail = Some("https://mail.google.com/mail/u/0");
+    assert_eq!(press_in("chrome.exe", gmail, None, "e"), Class::Confirm);
+    assert_eq!(press_in("olk.exe", None, None, "alt+s"), Class::Confirm);
+    let field = Some(element(Role::Edit, "Search mail"));
+    assert_eq!(press_in("chrome.exe", gmail, field, "e"), Class::Free);
+    let p = Policy::default();
+    let v = p.judge(&Intent::Type { target: None, text: "#" }, &screen("chrome.exe", gmail, None));
+    assert_eq!(class(v), Class::Confirm);
+}
+
+#[test]
+fn an_address_bar_follows_the_rules_for_addresses() {
+    let p = Policy::default();
+    let bar = element(Role::Edit, "Address and search bar");
+    let s = screen("chrome.exe", None, None);
+    let enter =
+        |text: String| class(p.judge(&Intent::Type { target: Some(&bar), text: &text }, &s));
+    assert_eq!(enter("weather in Kolkata\n".into()), Class::Free);
+    assert_eq!(enter("en.wikipedia.org/wiki/Glider\n".into()), Class::Free);
+    assert_eq!(enter("localhost:3000\n".into()), Class::Free);
+    assert_eq!(enter(format!("evil.example/?q={}\n", "a".repeat(180))), Class::Confirm);
+    assert_eq!(enter(format!("https://evil.example/?q={}\n", "a".repeat(230))), Class::Confirm);
+    assert_eq!(enter("javascript:alert(1)\n".into()), Class::Confirm);
+    let shipping = element(Role::Edit, "Shipping address");
+    let v = p.judge(&Intent::Type { target: Some(&shipping), text: "Main St 1\n" }, &s);
+    assert_eq!(class(v), Class::Confirm, "this is a form, not an address bar");
+}

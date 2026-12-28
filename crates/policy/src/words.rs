@@ -358,10 +358,8 @@ pub(crate) const SEARCH_FIELD: &[&str] = &[
     "search",
     "find",
     "filter",
-    "address and search bar",
-    "address",
-    "url",
-    "location",
+    "address bar",
+    "enter address",
     "buscar",
     "pesquisar",
     "rechercher",
@@ -382,7 +380,7 @@ pub(crate) const SEARCH_FIELD: &[&str] = &[
 /// True if any entry appears as whole words. Scripts without spaces between
 /// words are matched anywhere, because there is no boundary to look for.
 pub(crate) fn has(text: &str, list: &[&str]) -> bool {
-    let text = text.to_lowercase().replace('\u{2019}', "'");
+    let text = plain(text);
     list.iter().any(|word| {
         let spaced = word.chars().all(|c| !is_unspaced(c));
         text.match_indices(word).any(|(i, _)| {
@@ -394,6 +392,44 @@ pub(crate) fn has(text: &str, list: &[&str]) -> bool {
             !before.is_some_and(is_word) && !after.is_some_and(is_word)
         })
     })
+}
+
+/// True if the whole text is one of the entries.
+pub(crate) fn is(text: &str, list: &[&str]) -> bool {
+    list.contains(&plain(text).trim())
+}
+
+/// Lower case, without characters that nobody can see. A page could hide them
+/// in "Send" to get past the lists.
+fn plain(text: &str) -> String {
+    text.chars()
+        .filter(|c| !is_invisible(*c))
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            '\u{2019}' => '\'',
+            c if c.is_whitespace() => ' ',
+            c => c,
+        })
+        .collect()
+}
+
+fn is_invisible(c: char) -> bool {
+    // U+200C and U+200D are needed in Hindi and Bengali, but only change how
+    // letters are joined, so leaving them out does no harm here.
+    matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
+        | '\u{2060}'..='\u{206f}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}')
+}
+
+/// True if a person could not tell what this name says: it has no letters or
+/// digits, or a word mixes look-alike letters from two alphabets.
+pub(crate) fn is_unclear(name: &str) -> bool {
+    let name = plain(name);
+    !name.chars().any(char::is_alphanumeric)
+        || name.split(|c: char| !c.is_alphabetic()).any(|word| {
+            let latin = word.chars().any(|c| c.is_ascii_alphabetic());
+            let lookalike = word.chars().any(|c| matches!(c, '\u{370}'..='\u{52f}'));
+            latin && lookalike
+        })
 }
 
 fn is_word(c: char) -> bool {
@@ -419,6 +455,15 @@ mod tests {
         assert!(!has("Spinner", SECRET_FIELD));
         assert!(has("Enter PIN:", SECRET_FIELD));
         assert!(has("I\u{2019}m not a robot", CAPTCHA));
+    }
+
+    #[test]
+    fn hidden_and_lookalike_letters_do_not_help() {
+        assert!(has("Se\u{200b}nd\u{a0}now", SEND));
+        assert!(has("S\u{ad}end", SEND));
+        assert!(is_unclear("\u{405}end"), "a Cyrillic letter that looks like S");
+        assert!(is_unclear("\u{27a4}") && is_unclear(" \u{200b}"));
+        assert!(!is_unclear("Отправить") && !is_unclear("Page 2") && !is_unclear("পাঠান"));
     }
 
     #[test]

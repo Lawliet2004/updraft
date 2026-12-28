@@ -48,6 +48,11 @@ impl Widget {
         self
     }
 
+    pub fn focused(mut self) -> Self {
+        self.element.focused = true;
+        self
+    }
+
     pub fn on_click(mut self, f: impl Fn(&mut World) + Send + Sync + 'static) -> Self {
         self.on_click = Some(Arc::new(f));
         self

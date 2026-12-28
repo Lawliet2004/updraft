@@ -1,8 +1,7 @@
 //! Apps and sites that need special care. Names are lower case.
 
 fn any(app: &str, list: &[&str]) -> bool {
-    let name = app.trim_end_matches(".exe");
-    list.iter().any(|known| name == *known)
+    list.contains(&app.trim_end_matches(".exe"))
 }
 
 pub(crate) fn is_password_manager(app: &str) -> bool {

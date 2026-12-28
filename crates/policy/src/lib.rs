@@ -92,7 +92,7 @@ impl Policy {
         if rule == AppRule::Never {
             return refuse("The user does not allow the agent in this app.");
         }
-        let verdict = judge_on_screen(intent, screen, rule);
+        let verdict = self.judge_on_screen(intent, screen, rule);
         match verdict {
             Verdict::Free
                 if rule == AppRule::AskEveryTime
@@ -140,33 +140,171 @@ impl Policy {
         }
         // A page can ask the agent to leak what it saw inside an address.
         let extra = parsed.query().map_or(0, str::len) + parsed.fragment().map_or(0, str::len);
-        if extra > 200 || parsed.path().len() > 300 {
+        if extra > 120 || parsed.path().len() > 200 {
             return confirm("This address carries a lot of text, which would be sent to the site.");
         }
         Verdict::Free
     }
-}
 
-fn judge_on_screen(intent: &Intent<'_>, screen: &UiTree, rule: AppRule) -> Verdict {
-    match intent {
-        Intent::Hover | Intent::Scroll => Verdict::Free,
-        Intent::Click { target } => click(*target, screen, rule),
-        Intent::Drag { from, to } => {
-            // Dropping onto something acts on it, like a click would.
-            let drop = click(*to, screen, AppRule::Allow);
-            if drop != Verdict::Free {
-                return drop;
+    fn judge_on_screen(&self, intent: &Intent<'_>, screen: &UiTree, rule: AppRule) -> Verdict {
+        match intent {
+            Intent::Hover | Intent::Scroll => Verdict::Free,
+            Intent::Click { target } => click(*target, screen, rule),
+            Intent::Drag { from, to } => {
+                // Dropping onto something acts on it, like a click would.
+                let drop = click(*to, screen, AppRule::Allow);
+                if drop != Verdict::Free {
+                    return drop;
+                }
+                if apps::handles_files(&screen.window.app) || from.is_none() || to.is_none() {
+                    return confirm("Dragging here can move or change things.");
+                }
+                Verdict::Free
             }
-            if apps::handles_files(&screen.window.app) || from.is_none() || to.is_none() {
-                return confirm("Dragging here can move or change things.");
-            }
-            Verdict::Free
+            Intent::Type { target, text } => self.type_text(*target, text, screen),
+            Intent::Press { chord } => self.press(chord, screen),
+            Intent::OpenApp { .. } | Intent::OpenUrl { .. } => Verdict::Free,
         }
-        Intent::Type { target, text } => type_text(*target, text, screen),
-        Intent::Press { chord } => press(chord, screen),
-        Intent::OpenApp { .. } | Intent::OpenUrl { .. } => Verdict::Free,
+    }
+
+    fn type_text(&self, target: Option<&Element>, text: &str, screen: &UiTree) -> Verdict {
+        let focused = screen.elements.iter().find(|e| e.focused);
+        let field = target.or(focused);
+        if let Some(e) = field
+            && (e.password || words::has(&e.name, words::SECRET_FIELD))
+        {
+            return user_only("Only you can type into this field.");
+        }
+        if looks_like_card(text) {
+            return user_only("Only you can type card numbers.");
+        }
+        // Typing into a target starts with a click on it.
+        if let Some(e) = target.filter(|e| !e.role.is_editable()) {
+            let click = click(Some(e), screen, AppRule::Allow);
+            if click != Verdict::Free {
+                return click;
+            }
+        }
+        // Without a text field, many mail and chat apps take letters as commands.
+        if !field.is_some_and(|e| e.role.is_editable()) && is_messaging(screen) {
+            return confirm("No text field is active, so letters could act as shortcuts.");
+        }
+        if text.contains(['\n', '\r']) {
+            return self.enter(field, Some(text), screen);
+        }
+        Verdict::Free
+    }
+
+    fn press(&self, chord: &Chord, screen: &UiTree) -> Verdict {
+        let focused = screen.elements.iter().find(|e| e.focused);
+        let has = |m: Key| chord.modifiers.contains(&m);
+        let app = &screen.window.app;
+        let in_text = focused.is_some_and(|e| e.role.is_editable());
+        match chord.key {
+            Key::Enter if has(Key::Ctrl) || has(Key::Meta) => {
+                confirm("This shortcut usually sends what was written.")
+            }
+            Key::Char('s') if has(Key::Alt) && is_messaging(screen) => {
+                confirm("This shortcut sends the message.")
+            }
+            Key::Enter if has(Key::Shift) && in_text => Verdict::Free,
+            Key::Enter => self.enter(focused, None, screen),
+            // Space presses the button that has the focus.
+            Key::Space if chord.modifiers.is_empty() && !in_text => {
+                focused.map_or(Verdict::Free, |e| click(Some(e), screen, AppRule::Allow))
+            }
+            Key::Delete if has(Key::Shift) => {
+                confirm("This deletes without using the recycle bin.")
+            }
+            Key::Delete | Key::Backspace if !in_text => {
+                confirm("This key can delete the selected item.")
+            }
+            Key::Char('d') if has(Key::Ctrl) && apps::handles_files(app) => {
+                confirm("This shortcut deletes the selected file.")
+            }
+            Key::Char('s') if has(Key::Ctrl) => confirm("This saves over the open file."),
+            Key::Char('v') if apps::is_terminal(app) && has(Key::Ctrl) => {
+                confirm("Pasting into a terminal can run a command.")
+            }
+            Key::Insert if apps::is_terminal(app) && has(Key::Shift) => {
+                confirm("Pasting into a terminal can run a command.")
+            }
+            Key::Char('l') if has(Key::Meta) => user_only("Only you can lock the computer."),
+            Key::Char(_)
+                if !in_text
+                    && !has(Key::Ctrl)
+                    && !has(Key::Alt)
+                    && !has(Key::Meta)
+                    && is_messaging(screen) =>
+            {
+                confirm("In this app a single key can send, move or delete a message.")
+            }
+            _ => Verdict::Free,
+        }
+    }
+
+    /// `typed` is text that was not on the screen yet when it was read.
+    fn enter(&self, field: Option<&Element>, typed: Option<&str>, screen: &UiTree) -> Verdict {
+        let app = &screen.window.app;
+        if apps::is_terminal(app) {
+            return confirm("This runs a command.");
+        }
+        let Some(e) = field else { return confirm("It is not clear what Enter would do here.") };
+        if !e.role.is_editable() {
+            // Enter opens a file or a mail in a list, and presses a button.
+            return click(Some(e), screen, AppRule::Allow);
+        }
+        if app == "explorer.exe" && screen.window.title.eq_ignore_ascii_case("run") {
+            return confirm("This runs a command.");
+        }
+        if words::has(&e.name, words::SEARCH_FIELD) {
+            return self.search(typed.or(e.value.as_deref()).unwrap_or_default());
+        }
+        if words::has(&e.name, words::MESSAGE_FIELD) || is_messaging(screen) {
+            return confirm("Enter would send this message.");
+        }
+        if e.role == Role::Document && apps::is_editor(app) {
+            return Verdict::Free;
+        }
+        confirm("Enter could submit this form.")
+    }
+
+    /// Whatever is typed into a search field or an address bar leaves the
+    /// computer, so it gets the same care as `open_url`.
+    fn search(&self, text: &str) -> Verdict {
+        let text = text.trim();
+        if text.chars().count() > 200 {
+            return confirm("This sends a lot of text to a website.");
+        }
+        if text.contains(char::is_whitespace) {
+            return Verdict::Free;
+        }
+        match Url::parse(text) {
+            Ok(url) if matches!(url.scheme(), "http" | "https") => self.open_url(text),
+            // "localhost:3000" also parses, with "localhost" as the scheme.
+            Ok(url) if !url.path().starts_with(|c: char| c.is_ascii_digit()) => {
+                confirm("This address does more than open a web page.")
+            }
+            _ if text.contains(['.', '/']) => self.open_url(&format!("https://{text}")),
+            _ => Verdict::Free,
+        }
     }
 }
+
+fn is_messaging(screen: &UiTree) -> bool {
+    let host = screen.url.as_deref().and_then(host_of);
+    apps::is_messaging(&screen.window.app) || host.is_some_and(|h| apps::is_messaging_site(&h))
+}
+
+/// Every risky word list, with what the button probably does.
+const RISKY: [(&[&str], &str); 6] = [
+    (words::DELETE, "deletes or removes something"),
+    (words::BUY, "spends money"),
+    (words::SEND, "sends or shares something"),
+    (words::INSTALL, "installs or runs something"),
+    (words::ACCEPT, "accepts terms or gives permission"),
+    (words::OVERWRITE, "saves over a file"),
+];
 
 fn click(target: Option<&Element>, screen: &UiTree, rule: AppRule) -> Verdict {
     let Some(e) = target else {
@@ -184,31 +322,41 @@ fn click(target: Option<&Element>, screen: &UiTree, rule: AppRule) -> Verdict {
         return user_only("Only you can change security protection.");
     }
     // A text box called "Reply" is a place to type, not a button.
-    if matches!(e.role, Role::Edit | Role::Document | Role::Text | Role::Group) {
+    if matches!(e.role, Role::Edit | Role::Document) {
         return Verdict::Free;
     }
     let name = e.name.trim();
-    if name.is_empty() {
-        return if matches!(e.role, Role::Button | Role::Other | Role::Image) {
-            confirm("This control has no name, so its effect is not known.")
+    if words::is_unclear(name) {
+        // Rows, tabs and boxes only select. The others can do anything.
+        return if matches!(
+            e.role,
+            Role::Button
+                | Role::Link
+                | Role::MenuItem
+                | Role::Image
+                | Role::Text
+                | Role::Group
+                | Role::Other
+        ) {
+            confirm("This control has no clear name, so its effect is not known.")
         } else {
             Verdict::Free
         };
     }
-    // In a list the name is often content: a mail titled "Please delete this".
-    let is_content = matches!(e.role, Role::ListItem | Role::Cell | Role::TreeItem)
-        || (e.role == Role::Link && name.split_whitespace().count() > 5);
+    // Often the name is content: a mail titled "Please delete this". But web
+    // pages also build buttons out of plain text, and menus out of lists.
+    let is_content = match e.role {
+        Role::ListItem | Role::Cell | Role::TreeItem => true,
+        Role::Link | Role::Text | Role::Group => name.split_whitespace().count() > 5,
+        _ => false,
+    };
     if is_content {
-        return Verdict::Free;
+        return match RISKY.iter().find(|(list, _)| words::is(name, list)) {
+            Some((_, what)) => confirm(&format!("\"{}\" {what}.", clip(name))),
+            None => Verdict::Free,
+        };
     }
-    for (list, what) in [
-        (words::DELETE, "deletes or removes something"),
-        (words::BUY, "spends money"),
-        (words::SEND, "sends or shares something"),
-        (words::INSTALL, "installs or runs something"),
-        (words::ACCEPT, "accepts terms or gives permission"),
-        (words::OVERWRITE, "saves over a file"),
-    ] {
+    for (list, what) in RISKY {
         if words::has(name, list) {
             return confirm(&format!("\"{}\" {what}.", clip(name)));
         }
@@ -225,83 +373,6 @@ fn click(target: Option<&Element>, screen: &UiTree, rule: AppRule) -> Verdict {
         return confirm("This changes a system setting.");
     }
     Verdict::Free
-}
-
-fn type_text(target: Option<&Element>, text: &str, screen: &UiTree) -> Verdict {
-    let focused = screen.elements.iter().find(|e| e.focused);
-    let field = target.or(focused);
-    if let Some(e) = field
-        && (e.password || words::has(&e.name, words::SECRET_FIELD))
-    {
-        return user_only("Only you can type into this field.");
-    }
-    if looks_like_card(text) {
-        return user_only("Only you can type card numbers.");
-    }
-    if text.contains(['\n', '\r']) {
-        return enter(field, screen);
-    }
-    Verdict::Free
-}
-
-fn press(chord: &Chord, screen: &UiTree) -> Verdict {
-    let focused = screen.elements.iter().find(|e| e.focused);
-    let has = |m: Key| chord.modifiers.contains(&m);
-    let app = &screen.window.app;
-    let in_text = focused.is_some_and(|e| e.role.is_editable());
-    match chord.key {
-        Key::Enter if has(Key::Ctrl) || has(Key::Meta) => {
-            confirm("This shortcut usually sends what was written.")
-        }
-        Key::Enter if has(Key::Shift) && in_text => Verdict::Free,
-        Key::Enter => enter(focused, screen),
-        // Space presses the button that has the focus.
-        Key::Space if chord.modifiers.is_empty() && !in_text => {
-            focused.map_or(Verdict::Free, |e| click(Some(e), screen, AppRule::Allow))
-        }
-        Key::Delete if has(Key::Shift) => confirm("This deletes without using the recycle bin."),
-        Key::Delete | Key::Backspace if !in_text => {
-            confirm("This key can delete the selected item.")
-        }
-        Key::Char('d') if has(Key::Ctrl) && apps::handles_files(app) => {
-            confirm("This shortcut deletes the selected file.")
-        }
-        Key::Char('s') if has(Key::Ctrl) => confirm("This saves over the open file."),
-        Key::Char('v') if apps::is_terminal(app) && has(Key::Ctrl) => {
-            confirm("Pasting into a terminal can run a command.")
-        }
-        Key::Char('l') if has(Key::Meta) => user_only("Only you can lock the computer."),
-        _ => Verdict::Free,
-    }
-}
-
-fn enter(field: Option<&Element>, screen: &UiTree) -> Verdict {
-    let app = &screen.window.app;
-    if apps::is_terminal(app) {
-        return confirm("This runs a command.");
-    }
-    let Some(e) = field else { return confirm("It is not clear what Enter would do here.") };
-    if !e.role.is_editable() {
-        // Enter opens a file or a mail in a list, and presses a button.
-        return click(Some(e), screen, AppRule::Allow);
-    }
-    if app == "explorer.exe" && screen.window.title.eq_ignore_ascii_case("run") {
-        return confirm("This runs a command.");
-    }
-    if words::has(&e.name, words::SEARCH_FIELD) {
-        return Verdict::Free;
-    }
-    let host = screen.url.as_deref().and_then(host_of);
-    if words::has(&e.name, words::MESSAGE_FIELD)
-        || apps::is_messaging(app)
-        || host.is_some_and(|h| apps::is_messaging_site(&h))
-    {
-        return confirm("Enter would send this message.");
-    }
-    if e.role == Role::Document && apps::is_editor(app) {
-        return Verdict::Free;
-    }
-    confirm("Enter could submit this form.")
 }
 
 /// 13 to 19 digits that pass the Luhn check, as every card number does.
