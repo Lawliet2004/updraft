@@ -55,6 +55,7 @@ pub async fn start(handle: &AppHandle, text: &str) -> Reply<()> {
         tracing::warn!("the overlay could not be placed: {e}");
     }
     let app = handle.state::<App>();
+    app.speech.hush();
     // Marks from an earlier answer are about an older screen.
     let _ = app.remove_marks.send(Remove::All);
     shell::give_focus_back(handle);
@@ -81,6 +82,18 @@ pub struct Speaking {
 #[tauri::command]
 pub async fn speech(app: State<'_, App>) -> Reply<Speaking> {
     Ok(Speaking { state: app.speech.state(), model: app.speech.model() })
+}
+
+/// The microphone button before voice was ever used. The bar can turn on exactly
+/// this, and only after a click that names the size of the download.
+#[tauri::command]
+pub async fn set_up_voice(handle: AppHandle, app: State<'_, App>) -> Reply<()> {
+    let mut settings = app.service.settings();
+    settings.voice.enabled = true;
+    settings.voice.hands_free = true;
+    settings.voice.spoken_replies = true;
+    apply(&handle, &app, settings).await?;
+    app.speech.download().await
 }
 
 /// The microphone button: starts listening, or mutes.
@@ -116,6 +129,7 @@ pub async fn remove_speech_model(app: State<'_, App>) -> Reply<()> {
 
 #[tauri::command]
 pub fn stop(app: State<'_, App>) {
+    app.speech.hush();
     app.service.stop(StopSource::Button);
 }
 
@@ -134,6 +148,7 @@ pub fn decide(handle: AppHandle, app: State<'_, App>, id: ApprovalId, decision: 
 #[tauri::command]
 pub fn dismiss(handle: AppHandle, app: State<'_, App>) {
     app.service.dismiss();
+    app.speech.close();
     shell::hide_bar(&handle);
 }
 
@@ -173,6 +188,10 @@ pub async fn save_settings(
     app: State<'_, App>,
     settings: Settings,
 ) -> Reply<()> {
+    apply(&handle, &app, settings).await
+}
+
+async fn apply(handle: &AppHandle, app: &App, settings: Settings) -> Reply<()> {
     let old = app.service.settings();
     app.service.save_settings(settings.clone()).await?;
     if old.voice != settings.voice || old.privacy_accepted != settings.privacy_accepted {
@@ -184,9 +203,9 @@ pub async fn save_settings(
         }
     }
     if old.shortcuts != settings.shortcuts || old.voice.enabled != settings.voice.enabled {
-        app.set_taken_shortcuts(shell::register_shortcuts(&handle));
+        app.set_taken_shortcuts(shell::register_shortcuts(handle));
     }
-    changed(&handle);
+    changed(handle);
     Ok(())
 }
 

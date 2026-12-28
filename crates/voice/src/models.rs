@@ -16,6 +16,7 @@ use sha2::{Digest, Sha256};
 use crate::{
     VoiceError,
     engine::{Kind, StopWord},
+    speak,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,6 +60,19 @@ const STOP_WORD: Model = Model {
     files: &StopWord::FILES,
 };
 
+/// Reads replies out.
+const REPLIES: Model = Model {
+    id: "supertonic-3",
+    name: "Supertonic 3",
+    languages: &["en", "hi", "auto"],
+    kind: Kind::Whole,
+    license: "OpenRAIL-M",
+    url: "tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2",
+    sha256: "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427",
+    bytes: 128_774_318,
+    files: &speak::FILES,
+};
+
 pub const MODELS: &[Model] = &[
     Model {
         id: "nemotron-3.5-160ms",
@@ -86,6 +100,11 @@ pub const MODELS: &[Model] = &[
 
 pub fn for_language(language: &str) -> &'static Model {
     MODELS.iter().find(|m| m.languages.contains(&language)).unwrap_or(&MODELS[0])
+}
+
+/// The voice that reads replies out. There is none for Bengali.
+pub fn replies_for(language: &str) -> Option<&'static Model> {
+    REPLIES.languages.contains(&language).then_some(&REPLIES)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -127,6 +146,10 @@ impl Store {
         self.detector().is_file() && self.stop_word().is_dir() && self.folder(model).is_dir()
     }
 
+    pub fn has_replies(&self, model: &Model) -> bool {
+        self.folder(model).is_dir()
+    }
+
     pub fn remove(&self, model: &Model) -> std::io::Result<()> {
         match std::fs::remove_dir_all(self.folder(model)) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
@@ -135,9 +158,10 @@ impl Store {
     }
 
     /// Continues where an earlier try stopped. Dropping the future stops it.
+    /// The progress counts all models that are still missing.
     pub async fn download(
         &self,
-        model: &'static Model,
+        models: &[&'static Model],
         progress: impl Fn(Progress),
     ) -> Result<(), VoiceError> {
         std::fs::create_dir_all(&self.dir).map_err(failed)?;
@@ -147,7 +171,13 @@ impl Store {
         }
         // The small ones first. Only the big one is worth a progress bar.
         self.install(&STOP_WORD, &|_| {}).await?;
-        self.install(model, &progress).await
+        let missing = || models.iter().filter(|m| !self.folder(m).is_dir());
+        let (total, mut before) = (missing().map(|m| m.bytes).sum(), 0);
+        for model in missing().copied().collect::<Vec<_>>() {
+            self.install(model, &|p| progress(Progress { done: before + p.done, total })).await?;
+            before += model.bytes;
+        }
+        Ok(())
     }
 
     async fn install(
@@ -396,7 +426,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = store(dir.path(), base);
         assert!(!store.is_ready(model));
-        store.download(model, |_| {}).await.unwrap();
+        store.download(&[model], |_| {}).await.unwrap();
         assert_eq!(*seen.lock().unwrap(), ["None", "Some(100)"]);
         assert!(store.is_ready(model));
         // "../tokens.txt" has two parts as well, but stays in the folder.
@@ -418,7 +448,7 @@ mod tests {
         let (base, seen) = serve(bytes, 0).await;
         let dir = tempfile::tempdir().unwrap();
         let store = store(dir.path(), base);
-        assert!(store.download(model, |_| {}).await.is_err());
+        assert!(store.download(&[model], |_| {}).await.is_err());
         assert_eq!(seen.lock().unwrap().len(), 1);
     }
 
@@ -431,7 +461,7 @@ mod tests {
         let (base, _) = serve(bad, usize::MAX).await;
         let dir = tempfile::tempdir().unwrap();
         let store = store(dir.path(), base);
-        let e = store.download(model, |_| {}).await.unwrap_err();
+        let e = store.download(&[model], |_| {}).await.unwrap_err();
         assert!(e.to_string().contains("not the expected one"), "{e}");
         assert!(!store.is_ready(model) && !dir.path().join("test.part").exists());
     }

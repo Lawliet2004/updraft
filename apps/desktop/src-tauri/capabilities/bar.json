@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "bar",
-  "description": "The bar controls a task. It cannot change settings or see keys.",
+  "description": "The bar controls a task. Of the settings it can only turn on voice. It cannot see keys.",
   "windows": [
     "bar"
   ],
@@ -23,6 +23,8 @@
     "allow-sign-in",
     "allow-open-link",
     "allow-speech",
+    "allow-set-up-voice",
+    "allow-cancel-speech-download",
     "allow-toggle-microphone"
   ]
 }

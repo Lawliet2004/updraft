@@ -3,10 +3,10 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { Approval } from "./Approval";
 import { api, asProblem, onEvents, useListener, useOverview, useSpeech } from "./api";
 import { Icon } from "./Icon";
-import { hush, speak } from "./speak";
 import { Timeline } from "./Timeline";
 import type { AgentEvent, Help, Overview, Problem, State } from "./types";
 import { apply, emptyView, isBusy, prettyKeys, stateText } from "./view";
+import { VoiceSetup } from "./VoiceSetup";
 
 const stateIcon: Record<State, string> = {
   idle: "logo",
@@ -60,16 +60,8 @@ export function Bar() {
 
   useListener("refused", setProblem as (problem: Problem) => void);
   useListener("asking", setAsking as (asking: boolean) => void);
-  // Replies are never read out while the microphone is always open: it would
-  // take them for the user's words.
-  const voice = overview?.settings.voice;
-  const reads = voice?.enabled && voice.spoken_replies && !voice.hands_free;
-  const reply = view.question?.question ?? view.result?.summary;
-  const quiet = speech?.listening || view.state === "idle";
-  useEffect(() => {
-    if (reads && reply && !quiet) speak(reply, voice.language);
-    return hush;
-  }, [reads, reply, quiet, voice?.language]);
+  /** The microphone was clicked, but voice was never set up. */
+  const [setup, setSetup] = useState(false);
 
   const run = (what: Promise<unknown>) => {
     setProblem(null);
@@ -82,9 +74,26 @@ export function Bar() {
   };
   const stop = () => run(api.stop());
   const busy = isBusy(view.state);
+  // Wherever the focus is, because this also turns the microphone off.
+  useEffect(() => {
+    const close = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !busy) api.dismiss().catch(console.error);
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [busy]);
   const shortcuts = overview?.settings.shortcuts;
   const listening = speech?.listening ?? false;
-  const status = listening && !busy ? "Listening" : stateText(view, shortcuts?.resume ?? "");
+  const speaking = speech?.speaking ?? false;
+  const status = busy
+    ? stateText(view, shortcuts?.resume ?? "")
+    : speaking
+      ? listening
+        ? "Speaking. Talk to interrupt"
+        : "Speaking"
+      : listening
+        ? "Listening"
+        : stateText(view, shortcuts?.resume ?? "");
   const waitsForUser = view.state === "user_control" || view.state === "paused";
 
   return (
@@ -116,15 +125,21 @@ export function Bar() {
             Continue
           </button>
         )}
-        {voice?.enabled && speech && (
+        {speech && (
           <button
             type="button"
             className={listening ? "mic on" : "quiet mic"}
             aria-pressed={listening}
             aria-label={listening ? "Microphone is on. Turn it off" : "Speak"}
-            title={`Or hold ${prettyKeys(shortcuts?.push_to_talk ?? "")}`}
-            disabled={speech.status !== "ready"}
-            onClick={() => run(api.toggleMicrophone())}
+            title={
+              speech.status === "ready"
+                ? `Or hold ${prettyKeys(shortcuts?.push_to_talk ?? "")}`
+                : "Talk instead of typing"
+            }
+            onClick={() => {
+              if (speech.status === "ready") run(api.toggleMicrophone());
+              else setSetup(true);
+            }}
           >
             <Icon name={listening ? "mic" : "mic_off"} />
             {listening && "On"}
@@ -149,7 +164,7 @@ export function Bar() {
         >
           <Icon name="settings" />
         </button>
-        <button type="button" className="stop" onClick={stop} disabled={!busy}>
+        <button type="button" className="stop" onClick={stop} disabled={!busy && !speaking}>
           <Icon name="stop" />
           Stop
         </button>
@@ -167,9 +182,6 @@ export function Bar() {
           onChange={(e) => setText(e.target.value)}
           // The bar does not take the focus by itself, so ask for it.
           onPointerDown={() => run(api.focusBar())}
-          onKeyDown={(e) => {
-            if (e.key === "Escape" && !busy) run(api.dismiss());
-          }}
           aria-label="Your request"
           placeholder={busy ? "Change something, or add to it" : "What should I do?"}
           maxLength={8000}
@@ -184,11 +196,8 @@ export function Bar() {
         </p>
       )}
       {!listening && view.transcript && busy && <p className="heard">“{view.transcript}”</p>}
-      {voice?.enabled && speech?.status === "needs_model" && (
-        <NoticeLine
-          text="Voice needs a speech model. You can download it in settings."
-          help="settings"
-        />
+      {speech && (setup || speech.download) && (
+        <VoiceSetup speech={speech} close={() => setSetup(false)} />
       )}
       {speech?.problem && <NoticeLine text={speech.problem} help="settings" />}
       {asking && (

@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, asProblem, useSpeech } from "./api";
+import { api, asProblem, megabytes, useSpeech } from "./api";
 import { Check, Choice, type Save } from "./Settings";
 import type { Overview, SpeechModel } from "./types";
 import { prettyKeys } from "./view";
-
-const megabytes = (bytes: number) => `${Math.round(bytes / 1_000_000)} MB`;
 
 export function VoicePage({ overview, save }: { overview: Overview; save: Save }) {
   const { voice, shortcuts } = overview.settings;
@@ -31,6 +29,9 @@ export function VoicePage({ overview, save }: { overview: Overview; save: Save }
     what.catch((e: unknown) => setProblem(asProblem(e).text)).finally(load);
   };
   const download = speech?.download;
+  const parts = model ? [model.listens] : [];
+  if (model?.speaks && voice.spoken_replies) parts.push(model.speaks);
+  const missing = parts.filter((p) => !p.installed).reduce((sum, p) => sum + p.bytes, 0);
 
   return (
     <>
@@ -62,10 +63,15 @@ export function VoicePage({ overview, save }: { overview: Overview; save: Save }
       />
       {model && (
         <section className="card">
-          <p>
-            <strong>{model.name}</strong>, {megabytes(model.bytes)} to download, licence{" "}
-            {model.license}.{model.experimental && " It makes many mistakes, so check its words."}
-          </p>
+          {parts.map((part) => (
+            <p key={part.name}>
+              <strong>{part.name}</strong>{" "}
+              {part === model.speaks ? "reads replies out" : "understands you"}.{" "}
+              {megabytes(part.bytes)}, licence {part.license}.
+              {part.installed && " It is on this computer."}
+            </p>
+          ))}
+          {model.experimental && <p>It makes many mistakes, so check its words.</p>}
           {download ? (
             <>
               <progress aria-label="Download" value={download.done} max={download.total} />
@@ -76,9 +82,9 @@ export function VoicePage({ overview, save }: { overview: Overview; save: Save }
                 Pause the download
               </button>
             </>
-          ) : model.installed ? (
+          ) : missing === 0 ? (
             <button type="button" onClick={() => run(api.removeSpeechModel())}>
-              Remove it from this computer
+              Remove from this computer
             </button>
           ) : (
             <button
@@ -86,7 +92,7 @@ export function VoicePage({ overview, save }: { overview: Overview; save: Save }
               className="primary"
               onClick={() => run(api.downloadSpeechModel())}
             >
-              Download {megabytes(model.bytes)}
+              Download {megabytes(missing)}
             </button>
           )}
           {speech?.status === "loading" && <p role="status">Loading the model.</p>}
@@ -113,12 +119,12 @@ export function VoicePage({ overview, save }: { overview: Overview; save: Save }
       <Check
         label="Read replies out loud"
         hint={
-          voice.hands_free
-            ? "Not together with hands-free: the microphone would hear the reply."
-            : "Only with a voice that is installed on this computer. Speaking stops it."
+          model && !model.speaks
+            ? "There is no voice for this language yet."
+            : "The voice runs on this computer. Speaking interrupts it."
         }
-        checked={voice.spoken_replies && !voice.hands_free}
-        disabled={voice.hands_free}
+        checked={voice.spoken_replies && model?.speaks !== null}
+        disabled={model?.speaks === null}
         onChange={(spoken_replies) => change({ spoken_replies })}
       />
       <p className="hint">

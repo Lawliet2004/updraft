@@ -4,6 +4,7 @@ const COMMANDS: &[&str] = &[
     "overview",
     "submit",
     "speech",
+    "set_up_voice",
     "toggle_microphone",
     "microphones",
     "download_speech_model",

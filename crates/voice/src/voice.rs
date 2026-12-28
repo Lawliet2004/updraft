@@ -18,24 +18,33 @@ use crate::{
 pub enum VoiceEvent {
     /// The models are loaded.
     Ready,
-    /// The microphone was really opened or closed.
-    Microphone(bool),
+    /// The microphone was really opened. `filtered`: it does not hear what this
+    /// computer plays.
+    Opened {
+        filtered: bool,
+    },
+    Closed,
     Heard(Heard),
     Failed(String),
 }
 
 /// Something that sound comes from.
 pub trait Source: Send {
-    /// Sound arrives until the result is dropped.
-    fn open(&self, to: Sound) -> Result<Listening, VoiceError>;
+    /// Sound arrives until the result is dropped. `filter` asks for a microphone
+    /// that does not hear this computer itself. Not every system has one.
+    fn open(&self, filter: bool, to: Sound) -> Result<Listening, VoiceError>;
 }
 
 /// Keeps a source open.
-pub struct Listening(#[expect(dead_code, reason = "closes the source when dropped")] Box<dyn Any>);
+pub struct Listening {
+    filtered: bool,
+    #[expect(dead_code, reason = "closes the source when dropped")]
+    guard: Box<dyn Any>,
+}
 
 impl Listening {
-    pub fn new(guard: impl Any) -> Self {
-        Self(Box::new(guard))
+    pub fn new(filtered: bool, guard: impl Any) -> Self {
+        Self { filtered, guard: Box::new(guard) }
     }
 }
 
@@ -188,10 +197,13 @@ fn run(
                 }
                 next += 1;
                 let sound = Sound { to: own.clone(), session: next };
-                let opened = detector().and_then(|d| Ok((d, source.open(sound)?)));
+                // It stays open while replies are read out, or a video plays.
+                let filter = mode == Mode::HandsFree;
+                let opened = detector().and_then(|d| Ok((d, source.open(filter, sound)?)));
                 let was_open = session.take().is_some();
                 match opened {
                     Ok((detector, open)) => {
+                        let filtered = open.filtered;
                         session = Some(Session {
                             id: next,
                             mode,
@@ -200,13 +212,11 @@ fn run(
                             left: None,
                             _open: open,
                         });
-                        if !was_open {
-                            on(VoiceEvent::Microphone(true));
-                        }
+                        on(VoiceEvent::Opened { filtered });
                     }
                     Err(e) => {
                         if was_open {
-                            on(VoiceEvent::Microphone(false));
+                            on(VoiceEvent::Closed);
                         }
                         on(VoiceEvent::Failed(e.to_string()));
                     }
@@ -219,12 +229,12 @@ fn run(
             }
             Message::Close => {
                 if session.take().is_some() {
-                    on(VoiceEvent::Microphone(false));
+                    on(VoiceEvent::Closed);
                 }
             }
             Message::Broken(id, e) => {
                 if session.take_if(|s| s.id == id).is_some() {
-                    on(VoiceEvent::Microphone(false));
+                    on(VoiceEvent::Closed);
                     on(VoiceEvent::Failed(e.to_string()));
                 }
             }
@@ -249,7 +259,7 @@ fn run(
                 if over {
                     // First closed, then acted on.
                     session = None;
-                    on(VoiceEvent::Microphone(false));
+                    on(VoiceEvent::Closed);
                 }
                 for h in heard.drain(..) {
                     on(VoiceEvent::Heard(h));
@@ -258,7 +268,7 @@ fn run(
         }
     }
     if session.take().is_some() {
-        on(VoiceEvent::Microphone(false));
+        on(VoiceEvent::Closed);
     }
 }
 
@@ -300,9 +310,9 @@ mod tests {
     #[derive(Clone, Default)]
     struct Fake(Arc<Mutex<Vec<Sound>>>, Arc<()>);
     impl Source for Fake {
-        fn open(&self, to: Sound) -> Result<Listening, VoiceError> {
+        fn open(&self, _: bool, to: Sound) -> Result<Listening, VoiceError> {
             self.0.lock().unwrap().push(to);
-            Ok(Listening::new(self.1.clone()))
+            Ok(Listening::new(false, self.1.clone()))
         }
     }
 
@@ -323,7 +333,7 @@ mod tests {
     fn push_to_talk_takes_the_end_of_the_last_word_and_closes_the_microphone() {
         let (voice, fake, rx) = start();
         voice.listen(Mode::Hold);
-        assert_eq!(rx.recv_timeout(WAIT).unwrap(), VoiceEvent::Microphone(true));
+        assert_eq!(rx.recv_timeout(WAIT).unwrap(), VoiceEvent::Opened { filtered: false });
         let sound = fake.0.lock().unwrap()[0].clone();
         sound.send(vec![1.0; 1000]);
         voice.finish();
@@ -331,7 +341,7 @@ mod tests {
         sound.send(vec![1.0; 2000]);
         // Too late, the microphone is closed by now.
         sound.send(vec![1.0; 2000]);
-        assert_eq!(rx.recv_timeout(WAIT).unwrap(), VoiceEvent::Microphone(false));
+        assert_eq!(rx.recv_timeout(WAIT).unwrap(), VoiceEvent::Closed);
         let VoiceEvent::Heard(Heard::Final(n)) = rx.recv_timeout(WAIT).unwrap() else { panic!() };
         assert!((3500..=4000).contains(&n.parse::<usize>().unwrap()), "{n}");
         assert_eq!(Arc::strong_count(&fake.1), 2, "the source must be closed");
@@ -342,11 +352,11 @@ mod tests {
     fn closing_forgets_what_was_said() {
         let (voice, fake, rx) = start();
         voice.listen(Mode::HandsFree);
-        assert_eq!(rx.recv_timeout(WAIT).unwrap(), VoiceEvent::Microphone(true));
+        assert_eq!(rx.recv_timeout(WAIT).unwrap(), VoiceEvent::Opened { filtered: false });
         fake.0.lock().unwrap()[0].send(vec![1.0; 8000]);
         assert_eq!(rx.recv_timeout(WAIT).unwrap(), VoiceEvent::Heard(Heard::Started));
         voice.close();
-        assert_eq!(rx.recv_timeout(WAIT).unwrap(), VoiceEvent::Microphone(false));
+        assert_eq!(rx.recv_timeout(WAIT).unwrap(), VoiceEvent::Closed);
         fake.0.lock().unwrap()[0].send(vec![0.0; 16000]);
         assert!(rx.recv_timeout(Duration::from_millis(50)).is_err());
     }
@@ -355,9 +365,9 @@ mod tests {
     fn a_microphone_that_breaks_is_reported() {
         let (voice, fake, rx) = start();
         voice.listen(Mode::Once);
-        assert_eq!(rx.recv_timeout(WAIT).unwrap(), VoiceEvent::Microphone(true));
+        assert_eq!(rx.recv_timeout(WAIT).unwrap(), VoiceEvent::Opened { filtered: false });
         fake.0.lock().unwrap()[0].failed(VoiceError::Microphone("unplugged".into()));
-        assert_eq!(rx.recv_timeout(WAIT).unwrap(), VoiceEvent::Microphone(false));
+        assert_eq!(rx.recv_timeout(WAIT).unwrap(), VoiceEvent::Closed);
         assert_eq!(
             rx.recv_timeout(WAIT).unwrap(),
             VoiceEvent::Failed("Microphone: unplugged".into())

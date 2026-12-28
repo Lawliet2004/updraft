@@ -365,6 +365,7 @@ progress {
 
 .approval,
 .question,
+.setup,
 .notice,
 .result {
   display: grid;

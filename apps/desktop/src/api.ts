@@ -17,6 +17,7 @@ export const api = {
   overview: () => invoke<Overview>("overview"),
   submit: (text: string) => invoke<void>("submit", { text }),
   speech: () => invoke<{ state: SpeechState; model: SpeechModel | null }>("speech"),
+  setUpVoice: () => invoke<void>("set_up_voice"),
   toggleMicrophone: () => invoke<void>("toggle_microphone"),
   microphones: () => invoke<string[]>("microphones"),
   downloadSpeechModel: () => invoke<void>("download_speech_model"),
@@ -50,6 +51,8 @@ export function asProblem(e: unknown): Problem {
   if (typeof e === "object" && e !== null && "code" in e && "text" in e) return e as Problem;
   return { code: "other", text: String(e) };
 }
+
+export const megabytes = (bytes: number) => `${Math.round(bytes / 1_000_000)} MB`;
 
 /** Listens for as long as the component is shown. `run` must not change. */
 export function useListener<T>(

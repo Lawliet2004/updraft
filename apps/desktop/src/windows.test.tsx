@@ -2,7 +2,7 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { Bar } from "./Bar";
 import { targetAfter } from "./Overlay";
 import { SettingsWindow } from "./Settings";
@@ -54,7 +54,7 @@ const base: Overview = {
 };
 
 const noSpeech = {
-  state: { status: "off", listening: false, problem: null, download: null },
+  state: { status: "off", listening: false, speaking: false, problem: null, download: null },
   model: null,
 };
 
@@ -171,7 +171,14 @@ describe("bar", () => {
 
 describe("voice", () => {
   const speech = (state: object, model: object | null = null) => ({
-    state: { status: "ready", listening: false, problem: null, download: null, ...state },
+    state: {
+      status: "ready",
+      listening: false,
+      speaking: false,
+      problem: null,
+      download: null,
+      ...state,
+    },
     model,
   });
   const on = (voice: object): Overview => ({
@@ -194,61 +201,65 @@ describe("voice", () => {
     expect(screen.getByText("click the")).toBeTruthy();
   });
 
-  it("has no microphone button when voice is off", async () => {
-    start(base, {}, { speech: speech({ status: "off" }) });
+  const part = (name: string, bytes: number, installed = false) => ({
+    name,
+    license: "X",
+    bytes,
+    installed,
+  });
+  const model = {
+    listens: part("Nemotron", 475_273_363),
+    speaks: part("Supertonic", 128_000_000),
+    experimental: false,
+  };
+
+  it("offers voice in the bar, and turns nothing on before a clear yes", async () => {
+    start(base, {}, { speech: speech({ status: "off" }, model) });
     render(<Bar />);
-    await screen.findByText("Using ChatGPT plan");
-    expect(screen.queryByRole("button", { name: "Speak" })).toBeNull();
+    await userEvent.click(await screen.findByRole("button", { name: "Speak" }));
+    const yes = await screen.findByRole("button", { name: "Download 603 MB" });
+    expect(called("set_up_voice")).toHaveLength(0);
+    expect(called("toggle_microphone")).toHaveLength(0);
+    await userEvent.click(yes);
+    expect(called("set_up_voice")).toHaveLength(1);
+    await act(() =>
+      // The voice for replies can be missing while listening works already.
+      emit("speech", speech({ status: "ready", download: { done: 6e7, total: 6e8 } }).state),
+    );
+    expect(screen.getByText("Downloading voice: 60 MB of 600 MB")).toBeTruthy();
+    // The microphone opens with a click, not when the download happens to end.
+    await act(() => emit("speech", speech({}).state));
+    expect(called("toggle_microphone")).toHaveLength(0);
+    await userEvent.click(screen.getByRole("button", { name: "Start talking" }));
+    expect(called("toggle_microphone")).toHaveLength(1);
+    expect(screen.queryByRole("region", { name: "Set up voice" })).toBeNull();
   });
 
-  it("reads replies only with a voice of this computer, and never hands-free", async () => {
-    const said: string[] = [];
-    const remote = { lang: "en-US", localService: false, name: "remote" };
-    let voices = [remote];
-    vi.stubGlobal(
-      "SpeechSynthesisUtterance",
-      class {
-        voice = remote;
-        lang = "";
-        constructor(public text: string) {}
-      },
-    );
-    vi.stubGlobal("speechSynthesis", {
-      getVoices: () => voices,
-      cancel: () => undefined,
-      speak: (u: { text: string; voice: { name: string } }) =>
-        said.push(`${u.voice.name}: ${u.text}`),
-    });
-    const done: EventKind[] = [
-      { type: "state_changed", from: "thinking", to: "finished" },
-      { type: "task_ended", status: "done", summary: "Sent.", evidence: "" },
-    ];
-    const show = async (voice: object) => {
-      start(on({ spoken_replies: true, ...voice }), {}, { speech: speech({}) });
-      const { unmount } = render(<Bar />);
-      await screen.findByRole("button", { name: "Speak" });
-      seq = 0;
-      await send(...done);
-      unmount();
-    };
-    await show({});
-    expect(said).toEqual([]);
-    voices = [remote, { lang: "en-GB", localService: true, name: "local" }];
-    await show({ hands_free: true });
-    expect(said).toEqual([]);
-    await show({});
-    expect(said).toEqual(["local: Sent."]);
-    vi.unstubAllGlobals();
+  it("closes with Escape, wherever the focus is", async () => {
+    start(on({ hands_free: true }), {}, { speech: speech({ listening: true }) });
+    render(<Bar />);
+    await screen.findByRole("button", { name: /Microphone is on/ });
+    (document.activeElement as HTMLElement | null)?.blur();
+    await userEvent.keyboard("{Escape}");
+    expect(called("dismiss")).toHaveLength(1);
+    // During a task, Escape belongs to stopping.
+    await send({ type: "state_changed", from: "idle", to: "acting" });
+    await userEvent.keyboard("{Escape}");
+    expect(called("dismiss")).toHaveLength(1);
+  });
+
+  it("says when it speaks, and Stop silences it", async () => {
+    start(on({ hands_free: true }), {}, { speech: speech({}) });
+    render(<Bar />);
+    await screen.findByRole("button", { name: "Speak" });
+    expect(screen.getByRole("button", { name: "Stop" })).toBeDisabled();
+    await act(() => emit("speech", speech({ listening: true, speaking: true }).state));
+    expect(screen.getByRole("status")).toHaveTextContent("Speaking. Talk to interrupt");
+    await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(called("stop")).toHaveLength(1);
   });
 
   it("downloads only after a click that names the size", async () => {
-    const model = {
-      name: "Nemotron",
-      license: "X",
-      bytes: 475_273_363,
-      installed: false,
-      experimental: false,
-    };
     start(
       on({}),
       {},

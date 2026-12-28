@@ -5808,6 +5808,7 @@ dependencies = [
  "cpal",
  "futures-util",
  "hound",
+ "pipewire",
  "reqwest",
  "serde",
  "serde_json",

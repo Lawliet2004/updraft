@@ -172,14 +172,22 @@ export interface SpeechState {
   status: "off" | "needs_model" | "loading" | "ready" | "failed";
   /** True exactly while the microphone is open. */
   listening: boolean;
+  /** A reply is being read out. */
+  speaking: boolean;
   problem: string | null;
   download: { done: number; total: number } | null;
 }
-export interface SpeechModel {
+export interface SpeechPart {
   name: string;
   license: string;
   bytes: number;
   installed: boolean;
+}
+export interface SpeechModel {
+  /** Understands what is said. */
+  listens: SpeechPart;
+  /** Reads replies out. Not every language has one. */
+  speaks: SpeechPart | null;
   experimental: boolean;
 }
 

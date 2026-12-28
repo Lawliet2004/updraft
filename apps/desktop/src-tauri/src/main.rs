@@ -62,6 +62,7 @@ fn main() -> ExitCode {
             commands::overview,
             commands::submit,
             commands::speech,
+            commands::set_up_voice,
             commands::toggle_microphone,
             commands::microphones,
             commands::download_speech_model,
@@ -172,6 +173,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             tracing::warn!("the windows did not get an event: {e}");
         }
     }));
+    tauri::async_runtime::spawn(speech.clone().follow(service.bus.subscribe()));
     tauri::async_runtime::spawn(shell::make_room(app.clone(), service.bus.subscribe()));
     if let Ok(host) = &service.host {
         let to = app.clone();

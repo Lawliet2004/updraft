@@ -44,7 +44,7 @@ const SETTLED: usize = frames(350);
 /// Over after this much. Long enough for "Click A... no wait, click B".
 const OVER: usize = frames(700);
 /// Kept from before the detector noticed the first word.
-const BEFORE: usize = frames(320);
+const BEFORE: usize = frames(640);
 const GIVE_UP: usize = frames(8_000);
 const LONGEST: usize = frames(60_000);
 

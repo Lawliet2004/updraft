@@ -13,10 +13,18 @@ use crate::{
 
 /// The system's microphones, by name.
 pub fn microphones() -> Vec<String> {
-    let mut names: Vec<_> = cpal::default_host()
+    #[cfg(target_os = "linux")]
+    if let Some(names) = crate::pipewire::microphones() {
+        return sorted(names);
+    }
+    let names = cpal::default_host()
         .input_devices()
         .map(|all| all.filter_map(|d| Some(d.description().ok()?.name().to_owned())).collect())
         .unwrap_or_default();
+    sorted(names)
+}
+
+fn sorted(mut names: Vec<String>) -> Vec<String> {
     names.sort();
     names.dedup();
     names
@@ -30,7 +38,32 @@ fn failed(e: impl ToString) -> VoiceError {
 }
 
 impl Source for Microphone {
-    fn open(&self, to: Sound) -> Result<Listening, VoiceError> {
+    #[cfg(target_os = "linux")]
+    fn open(&self, filter: bool, to: Sound) -> Result<Listening, VoiceError> {
+        use crate::pipewire::{Capture, microphones};
+        let name = self.0.as_deref();
+        if filter {
+            match Capture::open(name, true, to.clone()) {
+                Ok(open) => return Ok(Listening::new(true, open)),
+                Err(e) => tracing::info!("the microphone hears this computer: {e}"),
+            }
+        }
+        match Capture::open(name, false, to.clone()) {
+            Ok(open) => Ok(Listening::new(false, open)),
+            Err(e) if microphones().is_some() => Err(e),
+            // A system without PipeWire.
+            Err(_) => self.open_plain(to),
+        }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn open(&self, _: bool, to: Sound) -> Result<Listening, VoiceError> {
+        self.open_plain(to)
+    }
+}
+
+impl Microphone {
+    fn open_plain(&self, to: Sound) -> Result<Listening, VoiceError> {
         let host = cpal::default_host();
         let device = match &self.0 {
             None => host.default_input_device(),
@@ -55,7 +88,7 @@ impl Source for Microphone {
             other => Err(failed(format!("the sound format {other} is not supported"))),
         }?;
         stream.play().map_err(explain)?;
-        Ok(Listening::new(stream))
+        Ok(Listening::new(false, stream))
     }
 }
 
