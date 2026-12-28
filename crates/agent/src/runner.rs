@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use updraft_core::{
-    ActionId, Decision, EventKind, Outcome, Rect, SnapshotId, State, Status, TaskId, Trigger,
+    ActionId, Decision, EventKind, Help, Outcome, Rect, SnapshotId, State, Status, TaskId, Trigger,
 };
 use updraft_platform::{Chord, PlatformError, Role, UiTree, WindowInfo};
 use updraft_policy::Verdict;
@@ -244,7 +244,11 @@ impl Runner {
 
     /// Shows the reason, then waits for the user to continue.
     async fn pause(&mut self, reason: &str) -> Result<(), End> {
-        self.publish(EventKind::Notice { text: reason.to_owned() });
+        self.pause_with(reason, None).await
+    }
+
+    async fn pause_with(&mut self, reason: &str, help: Option<Help>) -> Result<(), End> {
+        self.publish(EventKind::Notice { text: reason.to_owned(), help });
         // If this fails the user was faster, and the wait below still applies.
         let _ = self.shared.advance(self.id, Trigger::Pause);
         self.wait_for_turn().await
@@ -485,7 +489,15 @@ impl Runner {
                 Err(End::Failed(e.message))
             }
             // Never move to another way of paying. The user decides.
-            _ => self.pause(&e.message).await,
+            _ => {
+                let help = match e.kind {
+                    ErrorKind::UsageLimit => Some(Help::ManageUsage),
+                    ErrorKind::SignInRequired | ErrorKind::InvalidUser => Some(Help::SignIn),
+                    ErrorKind::SpendCap | ErrorKind::NotEligible => Some(Help::Settings),
+                    _ => None,
+                };
+                self.pause_with(&e.message, help).await
+            }
         }
     }
 
@@ -643,6 +655,7 @@ impl Runner {
             if !std::mem::replace(&mut planned, true) {
                 self.publish(EventKind::ActionPlanned {
                     id: id.clone(),
+                    op: action.op().to_owned(),
                     label: label.clone(),
                     private_label: private_label.clone(),
                     target: at.target.as_ref().map(|t| t.outline),

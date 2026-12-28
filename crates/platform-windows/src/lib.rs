@@ -18,6 +18,7 @@ use windows::Win32::UI::HiDpi::{
 
 pub use hook::InputWatcher;
 pub use input::WindowsInput;
+pub use window::{focus, front};
 
 /// Reads windows and starts apps.
 pub struct WindowsDesktop {

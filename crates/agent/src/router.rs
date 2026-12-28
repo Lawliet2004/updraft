@@ -13,6 +13,18 @@ pub struct Models {
     pub best_effort: String,
 }
 
+impl Models {
+    /// One model for everything.
+    pub fn same(slug: &str) -> Self {
+        Self {
+            fast: slug.to_owned(),
+            fast_effort: "low".to_owned(),
+            best: slug.to_owned(),
+            best_effort: "medium".to_owned(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pick {
     pub model: String,

@@ -52,6 +52,8 @@ pub enum EventKind {
     },
     ActionPlanned {
         id: ActionId,
+        /// `click`, `type` and so on. Picks the icon.
+        op: String,
         /// Made by the app from the real action.
         label: String,
         /// The same, without typed text. The only version that may be stored.
@@ -107,6 +109,8 @@ pub enum EventKind {
     },
     Notice {
         text: String,
+        /// A button that helps with this, if there is one.
+        help: Option<Help>,
     },
     TaskEnded {
         status: Status,
@@ -120,6 +124,14 @@ impl EventKind {
     pub fn is_urgent(&self) -> bool {
         matches!(self, Self::Stopped { .. } | Self::ApprovalAsked { .. } | Self::UserTookOver)
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Help {
+    ManageUsage,
+    SignIn,
+    Settings,
 }
 
 /// Who pays for a request. Shown to the user, and never changed without a click.

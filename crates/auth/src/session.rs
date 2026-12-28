@@ -182,6 +182,27 @@ impl AuthManager {
         })
     }
 
+    /// Saves an API key that the user typed, with the same protection as the
+    /// ChatGPT session. It can be used and deleted, but never shown again.
+    pub async fn save_key(&self, name: &str, key: Secret) -> Result<(), AuthError> {
+        let set = TokenSet {
+            access_token: key,
+            refresh_token: None,
+            expires_at: u64::MAX,
+            scope: String::new(),
+            earliest_refresh_at: None,
+        };
+        self.store.save(&key_id(name), &set).await
+    }
+
+    pub async fn key(&self, name: &str) -> Result<Option<Secret>, AuthError> {
+        Ok(self.store.load(&key_id(name)).await?.map(|set| set.access_token))
+    }
+
+    pub async fn delete_key(&self, name: &str) -> Result<(), AuthError> {
+        self.store.clear(&key_id(name)).await
+    }
+
     /// The caller must stop its own requests first. The account and client ID
     /// are remembered for the next sign-in.
     pub async fn sign_out(&self) -> Result<SignOut, AuthError> {
@@ -207,6 +228,11 @@ impl AuthManager {
             (true, _) => SignOut::NotConfirmed,
         })
     }
+}
+
+/// Client IDs never contain a space, so the two can never be mixed up.
+fn key_id(name: &str) -> String {
+    format!("api key {name}")
 }
 
 fn usable(set: &TokenSet, rejected: Option<&Secret>) -> bool {

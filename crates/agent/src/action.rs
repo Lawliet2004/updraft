@@ -130,6 +130,22 @@ impl Action {
     }
 
     /// Does it send input to another program, or only draw and wait?
+    pub const fn op(&self) -> &'static str {
+        match self {
+            Self::Click { .. } => "click",
+            Self::Type { .. } => "type",
+            Self::Key { .. } => "key",
+            Self::Scroll { .. } => "scroll",
+            Self::Drag { .. } => "drag",
+            Self::Hover { .. } => "hover",
+            Self::OpenApp { .. } => "open_app",
+            Self::OpenUrl { .. } => "open_url",
+            Self::Wait { .. } => "wait",
+            Self::Annotate { .. } => "annotate",
+            Self::ClearAnnotations {} => "clear_annotations",
+        }
+    }
+
     pub fn sends_input(&self) -> bool {
         !matches!(self, Self::Wait { .. } | Self::Annotate { .. } | Self::ClearAnnotations {})
     }

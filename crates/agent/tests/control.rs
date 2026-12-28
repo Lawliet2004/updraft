@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use common::*;
 use serde_json::json;
-use updraft_core::{Decision, EventKind, State, Status, StopSource};
+use updraft_core::{Decision, EventKind, Help, State, Status, StopSource};
 use updraft_platform::{InputEvent, Signal};
 use updraft_platform_fake::Widget;
 use updraft_providers::Replay;
@@ -220,7 +220,7 @@ async fn a_plan_limit_pauses_and_changes_nothing_else() {
     assert!(
         r.seen
             .iter()
-            .any(|k| matches!(k, EventKind::Notice { text } if text.contains("usage limit")))
+            .any(|k| matches!(k, EventKind::Notice { text, help: Some(Help::ManageUsage) } if text.contains("usage limit")))
     );
     r.agent.resume();
     assert_eq!(r.end().await.0, Status::Done);

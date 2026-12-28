@@ -31,13 +31,16 @@ pub fn take(
     let mut frame = capture.capture(area)?;
     // The front window was already allowed. Of the others, hide those that are
     // off limits, and browsers, because their address is not known.
+    // Only the front window counts as covering them. Others, such as our own
+    // overlay, can be see-through.
     let front = screen.window.handle;
-    let mut above: Vec<Rect> = Vec::new();
+    let mut covering: &[Rect] = &[];
     for w in &windows {
-        if w.handle != front && (is_browser(&w.app) || !policy.may_read(&w.app, None)) {
-            black_out(&mut frame, w.bounds, &above);
+        if w.handle == front {
+            covering = std::slice::from_ref(&w.bounds);
+        } else if !w.ours && (is_browser(&w.app) || !policy.may_read(&w.app, None)) {
+            black_out(&mut frame, w.bounds, covering);
         }
-        above.push(w.bounds);
     }
     for e in screen.elements.iter().filter(|e| e.password) {
         black_out(&mut frame, e.bounds, &[]);
@@ -70,12 +73,12 @@ fn is_browser(app: &str) -> bool {
 }
 
 /// Fills `area`, except where a window in front of it covers it.
-fn black_out(frame: &mut Frame, area: Rect, above: &[Rect]) {
+fn black_out(frame: &mut Frame, area: Rect, covering: &[Rect]) {
     let Some(r) = area.intersection(frame.area) else { return };
     // Frames are captured one to one, so desktop offsets are pixel offsets.
     for y in r.y..r.bottom() {
         for x in r.x..r.right() {
-            if above.iter().any(|a| a.contains(updraft_core::Point::new(x, y))) {
+            if covering.iter().any(|a| a.contains(updraft_core::Point::new(x, y))) {
                 continue;
             }
             let (col, row) = ((x - frame.area.x) as usize, (y - frame.area.y) as usize);
@@ -115,6 +118,42 @@ mod tests {
         black_out(&mut f, Rect::new(-3, 0, 6, 1), &[Rect::new(0, 0, 2, 1)]);
         let lit: Vec<bool> = f.rgb.chunks(3).map(|p| p[0] == 9).collect();
         assert_eq!(lit, [true, true, false, false, false, true, true, false, true, true]);
+    }
+
+    /// A white screen, so that every black pixel was put there by us.
+    struct White;
+    impl Capture for White {
+        fn capture(&self, _: CaptureArea) -> Result<Frame, PlatformError> {
+            Ok(Frame {
+                area: Rect::new(0, 0, 100, 100),
+                width: 100,
+                height: 100,
+                rgb: vec![255; 100 * 100 * 3],
+            })
+        }
+    }
+
+    #[test]
+    fn a_see_through_window_does_not_uncover_a_private_one() {
+        use updraft_platform_fake::{FakeDesktop, FakeWindow};
+        let everything = Rect::new(0, 0, 100, 100);
+        let vault = FakeWindow::new(1, "keepassxc.exe", "Vault", Rect::new(50, 0, 50, 100));
+        let front = FakeWindow::new(2, "notepad.exe", "Text", Rect::new(0, 0, 60, 100));
+        let mut overlay = FakeWindow::new(3, "updraft.exe", "", everything);
+        overlay.info.ours = true;
+        let other = FakeWindow::new(4, "gpu-overlay.exe", "", everything);
+        // The last one is on top.
+        let desktop = FakeDesktop::new(vec![vault, front, overlay, other]);
+        let mut screen = desktop.read_tree(std::time::Duration::from_secs(1)).unwrap();
+        screen.window = desktop.visible_windows().unwrap()[2].clone();
+        assert_eq!(screen.window.app, "notepad.exe");
+        let picture =
+            take(&White, &desktop, &Policy::default(), &screen, true, None, "i1".into()).unwrap();
+        let (_, data) = picture.data_url.split_once("base64,").unwrap();
+        let image = image::load_from_memory(&STANDARD.decode(data).unwrap()).unwrap().to_rgb8();
+        assert!(image.get_pixel(30, 50).0[0] > 240, "the front window is visible");
+        assert!(image.get_pixel(55, 50).0[0] > 200, "also where it covers the vault");
+        assert!(image.get_pixel(85, 50).0[0] < 15, "the vault is hidden");
     }
 
     #[test]

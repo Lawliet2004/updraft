@@ -20,7 +20,7 @@ use windows::{
             EnumChildWindows, EnumWindows, GA_ROOT, GetAncestor, GetForegroundWindow,
             GetSystemMetrics, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
             IsWindowVisible, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
-            SM_YVIRTUALSCREEN, WindowFromPoint,
+            SM_YVIRTUALSCREEN, SetForegroundWindow, WindowFromPoint,
         },
     },
     core::{BOOL, PWSTR},
@@ -57,6 +57,22 @@ pub(crate) fn foreground() -> Result<WindowInfo, PlatformError> {
         return Err(PlatformError::Elevated { app: info.app });
     }
     Ok(info)
+}
+
+/// The window that has the focus, if it is not one of ours.
+pub fn front() -> Option<u64> {
+    // SAFETY: no preconditions.
+    let window = unsafe { GetForegroundWindow() };
+    // SAFETY: no preconditions.
+    let ours = process_of(window) == unsafe { GetCurrentProcessId() };
+    (!window.is_invalid() && !ours).then_some(window.0 as u64)
+}
+
+/// Gives the focus back to a window. Only works while we have it, which is
+/// when it is needed.
+pub fn focus(window: u64) -> bool {
+    // SAFETY: a stale handle only makes this return false.
+    unsafe { SetForegroundWindow(HWND(window as *mut _)) }.as_bool()
 }
 
 pub(crate) fn at(p: Point) -> Result<WindowInfo, PlatformError> {

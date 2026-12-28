@@ -12,7 +12,7 @@ pub mod state;
 
 pub use bus::{EventBus, EventReceiver};
 pub use event::{
-    ApprovalRequest, BillingPath, Decision, Event, EventKind, Outcome, Status, StopSource,
+    ApprovalRequest, BillingPath, Decision, Event, EventKind, Help, Outcome, Status, StopSource,
 };
 pub use geometry::{Point, Rect};
 pub use ids::{ActionId, ApprovalId, ElementId, SnapshotId, TaskId};
