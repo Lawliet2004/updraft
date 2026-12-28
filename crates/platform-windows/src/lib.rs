@@ -12,8 +12,12 @@ use std::time::Duration;
 
 use updraft_core::Point;
 use updraft_platform::{Capture, CaptureArea, Desktop, Frame, PlatformError, UiTree, WindowInfo};
-use windows::Win32::UI::HiDpi::{
-    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
+use windows::Win32::{
+    System::{
+        ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS},
+        Threading::GetCurrentProcess,
+    },
+    UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
 };
 
 pub use hook::InputWatcher;
@@ -65,6 +69,16 @@ impl Desktop for WindowsDesktop {
     fn open_url(&self, url: &str) -> Result<(), PlatformError> {
         launch::url(url)
     }
+}
+
+/// Bytes that this process uses right now. For the soak test.
+pub fn memory_in_use() -> Option<usize> {
+    let mut info = PROCESS_MEMORY_COUNTERS::default();
+    let size = u32::try_from(size_of_val(&info)).ok()?;
+    // SAFETY: the structure is ours, and `size` is its real size.
+    unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut info, size) }
+        .as_bool()
+        .then_some(info.WorkingSetSize)
 }
 
 /// Takes pictures of the screen, without this program's own windows. Those must

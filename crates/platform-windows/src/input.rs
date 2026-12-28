@@ -22,54 +22,73 @@ pub struct WindowsInput;
 
 impl InputSink for WindowsInput {
     fn send(&self, event: &InputEvent) -> Result<(), PlatformError> {
-        match event {
-            InputEvent::Move(p) => {
-                let (dx, dy) = absolute(*p, virtual_screen());
-                mouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, dx, dy, 0)
+        self.send_all(std::slice::from_ref(event))
+    }
+
+    /// Windows puts everything from one call into the input stream in one
+    /// piece, so the user's own keys never land in the middle of a shortcut.
+    fn send_all(&self, events: &[InputEvent]) -> Result<(), PlatformError> {
+        let mut inputs = Vec::with_capacity(events.len());
+        for event in events {
+            add(&mut inputs, event)?;
+        }
+        if inputs.is_empty() {
+            return Ok(());
+        }
+        let size = i32::try_from(size_of::<INPUT>()).unwrap_or(0);
+        // SAFETY: `inputs` holds fully set up `INPUT` values of the given size.
+        let sent = unsafe { SendInput(&inputs, size) };
+        if usize::try_from(sent) == Ok(inputs.len()) {
+            Ok(())
+        } else {
+            Err(PlatformError::Os("Windows did not accept the input".into()))
+        }
+    }
+}
+
+fn add(inputs: &mut Vec<INPUT>, event: &InputEvent) -> Result<(), PlatformError> {
+    match event {
+        InputEvent::Move(p) => {
+            let (dx, dy) = absolute(*p, virtual_screen());
+            let flags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
+            inputs.push(mouse(flags, dx, dy, 0));
+        }
+        InputEvent::Press(b) => {
+            let flags = match b {
+                Button::Left => MOUSEEVENTF_LEFTDOWN,
+                Button::Right => MOUSEEVENTF_RIGHTDOWN,
+                Button::Middle => MOUSEEVENTF_MIDDLEDOWN,
+            };
+            inputs.push(mouse(flags, 0, 0, 0));
+        }
+        InputEvent::Release(b) => {
+            let flags = match b {
+                Button::Left => MOUSEEVENTF_LEFTUP,
+                Button::Right => MOUSEEVENTF_RIGHTUP,
+                Button::Middle => MOUSEEVENTF_MIDDLEUP,
+            };
+            inputs.push(mouse(flags, 0, 0, 0));
+        }
+        InputEvent::Scroll { dx, dy } => {
+            if *dy != 0 {
+                inputs.push(mouse(MOUSEEVENTF_WHEEL, 0, 0, dy * WHEEL_NOTCH));
             }
-            InputEvent::Press(b) => mouse(
-                match b {
-                    Button::Left => MOUSEEVENTF_LEFTDOWN,
-                    Button::Right => MOUSEEVENTF_RIGHTDOWN,
-                    Button::Middle => MOUSEEVENTF_MIDDLEDOWN,
-                },
-                0,
-                0,
-                0,
-            ),
-            InputEvent::Release(b) => mouse(
-                match b {
-                    Button::Left => MOUSEEVENTF_LEFTUP,
-                    Button::Right => MOUSEEVENTF_RIGHTUP,
-                    Button::Middle => MOUSEEVENTF_MIDDLEUP,
-                },
-                0,
-                0,
-                0,
-            ),
-            InputEvent::Scroll { dx, dy } => {
-                if *dy != 0 {
-                    mouse(MOUSEEVENTF_WHEEL, 0, 0, dy * WHEEL_NOTCH)?;
-                }
-                if *dx != 0 {
-                    mouse(MOUSEEVENTF_HWHEEL, 0, 0, dx * WHEEL_NOTCH)?;
-                }
-                Ok(())
+            if *dx != 0 {
+                inputs.push(mouse(MOUSEEVENTF_HWHEEL, 0, 0, dx * WHEEL_NOTCH));
             }
-            InputEvent::KeyDown(k) => key(*k, false),
-            InputEvent::KeyUp(k) => key(*k, true),
-            InputEvent::Char(c) => {
-                let mut units = [0u16; 2];
-                let units = c.encode_utf16(&mut units);
-                let inputs: Vec<INPUT> = [KEYBD_EVENT_FLAGS(0), KEYEVENTF_KEYUP]
-                    .iter()
-                    .flat_map(|up| units.iter().map(|u| (*u, *up)))
-                    .map(|(u, up)| keyboard(VIRTUAL_KEY(0), u, KEYEVENTF_UNICODE | up))
-                    .collect();
-                submit(&inputs)
+        }
+        InputEvent::KeyDown(k) => inputs.push(key(*k, false)?),
+        InputEvent::KeyUp(k) => inputs.push(key(*k, true)?),
+        InputEvent::Char(c) => {
+            let mut units = [0u16; 2];
+            let units = c.encode_utf16(&mut units);
+            for up in [KEYBD_EVENT_FLAGS(0), KEYEVENTF_KEYUP] {
+                let all = units.iter();
+                inputs.extend(all.map(|u| keyboard(VIRTUAL_KEY(0), *u, KEYEVENTF_UNICODE | up)));
             }
         }
     }
+    Ok(())
 }
 
 /// The whole virtual desktop maps to 0..=65535. Rounds up, because Windows
@@ -83,8 +102,8 @@ fn absolute(p: Point, screen: Rect) -> (i32, i32) {
     (scale(p.x, screen.x, screen.w), scale(p.y, screen.y, screen.h))
 }
 
-fn mouse(flags: MOUSE_EVENT_FLAGS, dx: i32, dy: i32, data: i32) -> Result<(), PlatformError> {
-    submit(&[INPUT {
+fn mouse(flags: MOUSE_EVENT_FLAGS, dx: i32, dy: i32, data: i32) -> INPUT {
+    INPUT {
         r#type: INPUT_MOUSE,
         Anonymous: INPUT_0 {
             mi: MOUSEINPUT {
@@ -97,7 +116,7 @@ fn mouse(flags: MOUSE_EVENT_FLAGS, dx: i32, dy: i32, data: i32) -> Result<(), Pl
                 dwExtraInfo: TAG,
             },
         },
-    }])
+    }
 }
 
 fn keyboard(vk: VIRTUAL_KEY, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
@@ -109,7 +128,7 @@ fn keyboard(vk: VIRTUAL_KEY, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
     }
 }
 
-fn key(key: Key, up: bool) -> Result<(), PlatformError> {
+fn key(key: Key, up: bool) -> Result<INPUT, PlatformError> {
     let vk = virtual_key(key)
         .ok_or(PlatformError::Unsupported("that key is not on this keyboard layout"))?;
     // SAFETY: no preconditions.
@@ -131,18 +150,7 @@ fn key(key: Key, up: bool) -> Result<(), PlatformError> {
     ) {
         flags |= KEYEVENTF_EXTENDEDKEY;
     }
-    submit(&[keyboard(vk, u16::try_from(scan).unwrap_or(0), flags)])
-}
-
-fn submit(inputs: &[INPUT]) -> Result<(), PlatformError> {
-    let size = i32::try_from(size_of::<INPUT>()).unwrap_or(0);
-    // SAFETY: `inputs` holds fully set up `INPUT` values of the given size.
-    let sent = unsafe { SendInput(inputs, size) };
-    if usize::try_from(sent) == Ok(inputs.len()) {
-        Ok(())
-    } else {
-        Err(PlatformError::Os("Windows did not accept the input".into()))
-    }
+    Ok(keyboard(vk, u16::try_from(scan).unwrap_or(0), flags))
 }
 
 fn virtual_key(key: Key) -> Option<VIRTUAL_KEY> {
@@ -231,6 +239,22 @@ mod tests {
             let back = i64::from(dx) * i64::from(screen.w) / 65_536 + i64::from(screen.x);
             assert_eq!(back, i64::from(x));
         }
+    }
+
+    #[test]
+    fn a_shortcut_is_one_block_of_input() {
+        let mut inputs = Vec::new();
+        for e in [
+            InputEvent::KeyDown(Key::Ctrl),
+            InputEvent::KeyDown(Key::Char('a')),
+            InputEvent::KeyUp(Key::Char('a')),
+            InputEvent::KeyUp(Key::Ctrl),
+            InputEvent::Char('😀'),
+        ] {
+            add(&mut inputs, &e).unwrap();
+        }
+        // An emoji is two units, each pressed and released.
+        assert_eq!(inputs.len(), 8);
     }
 
     #[test]

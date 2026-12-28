@@ -148,6 +148,13 @@ pub enum InputEvent {
 /// Sends input that this program's own hooks can recognise.
 pub trait InputSink: Send + Sync {
     fn send(&self, event: &InputEvent) -> Result<(), PlatformError>;
+
+    /// Sends events that belong together, such as a shortcut. A system that can
+    /// take them in one piece should: then nothing the user presses gets in
+    /// between, and no key stays down if this program dies at that moment.
+    fn send_all(&self, events: &[InputEvent]) -> Result<(), PlatformError> {
+        events.iter().try_for_each(|e| self.send(e))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

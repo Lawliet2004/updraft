@@ -291,22 +291,20 @@ impl Executor {
     fn click(&self, permit: Permit, at: Point, button: Button, count: u8) -> Result<(), ExecError> {
         self.gate.send(permit, &InputEvent::Move(at))?;
         for _ in 0..count {
-            self.gate.send(permit, &InputEvent::Press(button))?;
-            self.gate.send(permit, &InputEvent::Release(button))?;
+            let click = [InputEvent::Press(button), InputEvent::Release(button)];
+            self.gate.send_all(permit, &click)?;
         }
         Ok(())
     }
 
     fn chord(&self, permit: Permit, chord: &Chord) -> Result<(), ExecError> {
-        for m in &chord.modifiers {
-            self.gate.send(permit, &InputEvent::KeyDown(*m))?;
-        }
-        self.gate.send(permit, &InputEvent::KeyDown(chord.key))?;
-        self.gate.send(permit, &InputEvent::KeyUp(chord.key))?;
-        for m in chord.modifiers.iter().rev() {
-            self.gate.send(permit, &InputEvent::KeyUp(*m))?;
-        }
-        Ok(())
+        let down = chord.modifiers.iter().chain([&chord.key]);
+        let up = [&chord.key].into_iter().chain(chord.modifiers.iter().rev());
+        let events: Vec<InputEvent> = down
+            .map(|k| InputEvent::KeyDown(*k))
+            .chain(up.map(|k| InputEvent::KeyUp(*k)))
+            .collect();
+        Ok(self.gate.send_all(permit, &events)?)
     }
 
     /// Clicks into a field and makes sure that it, and not another one, has the

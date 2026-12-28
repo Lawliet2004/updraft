@@ -68,6 +68,11 @@ impl InputGate {
     }
 
     pub fn send(&self, permit: Permit, event: &InputEvent) -> Result<(), GateClosed> {
+        self.send_all(permit, std::slice::from_ref(event))
+    }
+
+    /// Either all of the events are sent, or none if the gate is closed.
+    pub fn send_all(&self, permit: Permit, events: &[InputEvent]) -> Result<(), GateClosed> {
         let mut held = self.lock();
         // Checked under the lock: `close` may have run while we waited for it.
         if !self.allows(permit) {
@@ -75,20 +80,24 @@ impl InputGate {
         }
         // Remembered before sending. Releasing a key that is not down is
         // harmless, but missing one that is down is not.
-        match event {
-            InputEvent::KeyDown(k) => {
-                held.keys.insert(*k);
+        for event in events {
+            match event {
+                InputEvent::KeyDown(k) => {
+                    held.keys.insert(*k);
+                }
+                InputEvent::Press(b) if !held.buttons.contains(b) => held.buttons.push(*b),
+                _ => {}
             }
-            InputEvent::Press(b) if !held.buttons.contains(b) => held.buttons.push(*b),
-            _ => {}
         }
-        self.sink.send(event)?;
-        match event {
-            InputEvent::KeyUp(k) => {
-                held.keys.remove(k);
+        self.sink.send_all(events)?;
+        for event in events {
+            match event {
+                InputEvent::KeyUp(k) => {
+                    held.keys.remove(k);
+                }
+                InputEvent::Release(b) => held.buttons.retain(|h| h != b),
+                _ => {}
             }
-            InputEvent::Release(b) => held.buttons.retain(|h| h != b),
-            _ => {}
         }
         Ok(())
     }
@@ -141,6 +150,38 @@ mod tests {
         assert_ne!(old, new);
         assert_eq!(gate.send(old, &InputEvent::Char('a')), Err(GateClosed::Closed));
         assert_eq!(gate.send(new, &InputEvent::Char('a')), Ok(()));
+    }
+
+    /// Fails after the first event, like a system call that is cut short.
+    #[derive(Default)]
+    struct Weak(Mutex<Vec<InputEvent>>);
+
+    impl InputSink for Weak {
+        fn send(&self, event: &InputEvent) -> Result<(), PlatformError> {
+            let mut all = self.0.lock().unwrap();
+            all.push(event.clone());
+            if all.len() == 1 { Ok(()) } else { Err(PlatformError::Os("full".into())) }
+        }
+    }
+
+    #[test]
+    fn a_shortcut_that_fails_halfway_is_still_released() {
+        let (whole, half) = (Arc::new(Log::default()), Arc::new(Weak::default()));
+        let copy = [
+            InputEvent::KeyDown(Key::Ctrl),
+            InputEvent::KeyDown(Key::Char('c')),
+            InputEvent::KeyUp(Key::Char('c')),
+            InputEvent::KeyUp(Key::Ctrl),
+        ];
+        let gate = InputGate::new(whole.clone());
+        gate.send_all(gate.open(), &copy).unwrap();
+        gate.close();
+        assert_eq!(*whole.0.lock().unwrap(), copy, "nothing is released twice");
+
+        let gate = InputGate::new(half.clone());
+        assert!(gate.send_all(gate.open(), &copy).is_err());
+        gate.close();
+        assert!(half.0.lock().unwrap().contains(&InputEvent::KeyUp(Key::Ctrl)));
     }
 
     /// The Milestone 1 gate: 100 stops while keys are held and text is typed.
