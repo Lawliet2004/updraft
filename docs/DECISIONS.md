@@ -192,8 +192,8 @@ defaults in the settings stay "off" and push-to-talk.
 While a reply is read out, the user can interrupt it by speaking. The app loads
 PipeWire's echo filter (WebRTC) into itself, only while the microphone stays open,
 and changes no setting of the system. Its noise and transient suppression are off:
-with them 57% of the words over a reply were wrong, without them 41% (12 commands,
-loud echo). Rejected: a filter of our own, and stopping to listen during a reply.
+with them 57% of the words over a reply were wrong, without them 41% and 43% in two
+runs (12 commands, loud echo, so this is a hint and no proof). Rejected: a filter of our own, and stopping to listen during a reply.
 
 If somebody speaks over a reply and only words of that reply are understood, the
 app asks to say it again instead of obeying itself.
@@ -210,4 +210,5 @@ Simple commands such as "scroll down" get no spoken answer when they worked.
 ## 43. Closing the bar turns the microphone off
 Without the bar nobody could see that it is on. And when no sound has come from it
 for three seconds, because it was pulled out or the sound server ended, the bar
-does not say "on" any more.
+does not say "on" any more. When it sends nothing but zeros, the bar asks whether
+it is muted.

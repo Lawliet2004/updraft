@@ -4,6 +4,7 @@
 
 use std::{
     cell::RefCell,
+    collections::HashMap,
     ffi::{CString, c_char},
     ptr,
     rc::Rc,
@@ -173,6 +174,44 @@ fn filter_echo(
     if module.is_null() { Err(failed("the echo filter is not installed")) } else { Ok(()) }
 }
 
+const OWN: &str = "updraft.voice.";
+const GONE: &str = "it is not connected any more";
+
+/// Ends everything when the microphone is pulled out. The filter alone would go
+/// on and send silence.
+fn watch(
+    main: &pw::main_loop::MainLoopRc,
+    core: &pw::core::CoreRc,
+    wanted: Option<String>,
+    to: Sound,
+) -> Result<impl Sized + use<>, pw::Error> {
+    let registry = core.get_registry_rc()?;
+    let known = Rc::new(RefCell::new(HashMap::<u32, String>::new()));
+    let (all, main) = (known.clone(), main.clone());
+    let listener = registry
+        .add_listener_local()
+        .global(move |global| {
+            let Some(props) = global.props else { return };
+            if props.get("media.class").is_some_and(|c| c.starts_with("Audio/Source"))
+                && let Some(name) = props.get("node.name")
+                && !name.starts_with(OWN)
+            {
+                all.borrow_mut().insert(global.id, name.into());
+            }
+        })
+        .global_remove(move |id| {
+            let mut known = known.borrow_mut();
+            let Some(name) = known.remove(&id) else { return };
+            // Without a wish, the system takes the next one.
+            if wanted.as_ref().map_or(known.is_empty(), |w| *w == name) {
+                to.failed(failed(GONE));
+                main.quit();
+            }
+        })
+        .register();
+    Ok((listener, registry))
+}
+
 fn run(
     microphone: Option<&str>,
     echo: bool,
@@ -196,8 +235,9 @@ fn run(
                 .ok_or_else(|| failed(format!("\"{wanted}\" is not connected")))?,
         ),
     };
+    let _gone = watch(&main, &core, target.clone(), to.clone()).map_err(failed)?;
     if echo {
-        let own = format!("updraft.voice.{}", std::process::id());
+        let own = format!("{OWN}{}", std::process::id());
         filter_echo(&context, target.as_deref(), &own)?;
         // Before it is there, the system would connect the plain microphone.
         let mut there = false;
@@ -238,7 +278,7 @@ fn run(
             }
             StreamState::Error(e) => {
                 tracing::info!("microphone: {e}");
-                let gone = || failed("it is not connected any more");
+                let gone = || failed(GONE);
                 if open.try_send(Err(gone())).is_err() {
                     broken.failed(gone());
                 }

@@ -662,6 +662,10 @@ mod user {
                 want(until(3_000, || u.count(on) == 1), "no filtered microphone")?;
                 u.bar_shows(&["Microphone is on. Turn it off"], 1_500)
             });
+            self.test("a microphone without any sound is noticed", |u| {
+                // Nobody speaks, and the simulated room has no noise at all.
+                u.bar_shows(&["No sound comes from the microphone. Is it muted?"], 6_000)
+            });
             self.test("a spoken command, without a model", |u| {
                 u.moves_long_text(|u| {
                     let from = u.states().len();

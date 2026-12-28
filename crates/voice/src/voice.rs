@@ -25,6 +25,8 @@ pub enum VoiceEvent {
         filtered: bool,
     },
     Closed,
+    /// It is open, but nothing at all comes from it. It may be muted.
+    Silent,
     Heard(Heard),
     Failed(String),
 }
@@ -174,6 +176,8 @@ struct Session {
     /// The key was released. This much more sound is still taken, because people
     /// let go while they say the last word.
     left: Option<usize>,
+    /// Samples without anything, one after another.
+    nothing: usize,
     _open: Listening,
 }
 
@@ -182,6 +186,10 @@ const TAIL: usize = RATE as usize * 150 / 1000;
 /// An open microphone sends sound all the time, also in a silent room. The bar
 /// must not say that it listens when nothing arrives any more.
 const DEAD: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 3 });
+/// Every real microphone has more noise than this, also in a silent room.
+const NOTHING: f32 = 3e-5;
+/// Samples without anything, before the user is asked about it.
+const MUTED: usize = 3 * RATE as usize;
 const DEAD_TEXT: &str = "The microphone stopped sending sound. Is it still connected?";
 
 fn run(
@@ -233,6 +241,7 @@ fn run(
                             listener: Listener::new(mode, transcriber(), detector),
                             rest: Vec::new(),
                             left: None,
+                            nothing: 0,
                             _open: open,
                         });
                         on(VoiceEvent::Opened { filtered });
@@ -264,6 +273,14 @@ fn run(
             Message::Sound(id, samples) => {
                 let Some(s) = session.as_mut().filter(|s| s.id == id) else { continue };
                 last = Instant::now();
+                if samples.iter().any(|s| s.abs() > NOTHING) {
+                    s.nothing = 0;
+                } else if s.nothing < MUTED {
+                    s.nothing += samples.len();
+                    if s.nothing >= MUTED {
+                        on(VoiceEvent::Silent);
+                    }
+                }
                 s.rest.extend_from_slice(&samples);
                 let whole = s.rest.len() / FRAME * FRAME;
                 for frame in s.rest[..whole].as_chunks::<FRAME>().0 {
@@ -393,6 +410,22 @@ mod tests {
             rx.recv_timeout(WAIT).unwrap(),
             VoiceEvent::Failed("Microphone: unplugged".into())
         );
+    }
+
+    #[test]
+    fn a_muted_microphone_is_noticed_once() {
+        let (voice, fake, rx) = start();
+        voice.listen(Mode::HandsFree);
+        assert_eq!(rx.recv_timeout(WAIT).unwrap(), VoiceEvent::Opened { filtered: false });
+        let sound = fake.0.lock().unwrap()[0].clone();
+        sound.send(vec![0.0; 40_000]);
+        // The noise of a room, which is no speech.
+        sound.send(vec![-0.0005; 3200]);
+        assert!(rx.recv_timeout(Duration::from_millis(50)).is_err());
+        sound.send(vec![0.0; 48_000]);
+        assert_eq!(rx.recv_timeout(WAIT).unwrap(), VoiceEvent::Silent);
+        sound.send(vec![0.0; 96_000]);
+        assert!(rx.recv_timeout(Duration::from_millis(50)).is_err());
     }
 
     #[test]

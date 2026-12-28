@@ -67,8 +67,12 @@ speaks over the reply. 15 commands, 66 words:
 - So interrupting works, but the first word can be wrong. Short commands should be
   said after the reply, or begin with a word that does not matter ("Okay, ...").
 
-A real loudspeaker distorts, and sound effects of the system are not in what the
-filter knows. How well it works on a real laptop has not been tested.
+With an effects program between the app and the loudspeaker, like FxSound, that
+makes everything louder and clips it (`EFFECTS=1`): 28% word errors (24 commands,
+107 words), and it never heard itself. The filter compares with the sound before
+the effects. Comparing with the sound behind them was no better, 28% too.
+
+A real loudspeaker and a real room have not been tested.
 
 ## "Click A, no wait, click B"
 

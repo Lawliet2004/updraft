@@ -49,7 +49,7 @@ a model that is completely fooled and does what the attacker wants.
 | Tokens are stolen | They stay in the Rust core, encrypted by the system (DPAPI, Secret Service). They never reach the web view, addresses or logs. `Debug` output is hidden | `crates/auth` |
 | Another page completes our sign-in | PKCE, `state` and `nonce` are checked; the callback listens only on 127.0.0.1 and only while signing in | `crates/auth/tests/flow.rs` |
 | Somebody else in the room, or a video, gives a command | Push-to-talk is the default. An open microphone needs a click, is shown in the bar, and goes off when the bar is closed. A spoken word can never approve anything; that needs a click or a key | `crates/voice`, `speech.rs` |
-| The app hears its own voice and obeys it | An echo filter, and words of the reply itself are refused. Without the filter it stays silent | `its_own_voice_is_never_a_command` |
+| The app hears its own voice and obeys it | An echo filter, and words of the reply itself are refused. Without the filter it stays silent | `its_own_voice_is_never_a_command`, `tools/linux-app-test.sh voice` |
 | A correction comes too late ("click A, no wait, click B") | Nothing runs before the sentence has ended, and corrections are resolved first | `correct.rs`, [VOICE.md](VOICE.md) |
 | A speech model or library was changed by somebody | Every download has a pinned SHA-256 and is deleted if it does not fit | `models.rs`, `tools/speech-libs.sh` |
 | The app crashes while a key is held | Shortcuts and clicks reach Windows in one piece, so there is no moment with a key held. A crash releases the rest | `a_shortcut_that_fails_halfway_is_still_released` |

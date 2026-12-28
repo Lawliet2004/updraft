@@ -309,6 +309,10 @@ impl Speech {
                     s.problem = silent.then(|| NO_FILTER.into());
                 });
             }
+            VoiceEvent::Silent => {
+                tracing::debug!("microphone: nothing comes from it");
+                return self.change(|s| s.problem = Some(MUTED.into()));
+            }
             VoiceEvent::Closed => {
                 tracing::debug!("microphone: off");
                 return self.change(|s| (s.listening, s.filtered) = (false, false));
@@ -493,6 +497,7 @@ enum Act {
 
 const UNCLEAR: &str = "That could have been my own voice. Please say it again.";
 const MISSED: &str = "I did not catch that. Please say it again.";
+const MUTED: &str = "No sound comes from the microphone. Is it muted?";
 const NO_FILTER: &str = "Replies are not read out while the microphone is on, because this \
     system has no echo filter for it.";
 
