@@ -1,0 +1,46 @@
+[package]
+name = "updraft-desktop"
+description = "The Updraft desktop app: bar, overlay, settings and sign-in."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+# Replaces the desktop and the model with a script, to see the app at work
+# without an account and without touching the computer. Never in a release.
+demo = ["dep:updraft-platform-fake"]
+
+[lints]
+workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+async-trait.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+updraft-agent.workspace = true
+updraft-auth.workspace = true
+updraft-core.workspace = true
+updraft-platform.workspace = true
+updraft-platform-fake = { workspace = true, optional = true }
+updraft-policy.workspace = true
+updraft-providers.workspace = true
+
+[target."cfg(windows)".dependencies]
+updraft-platform-windows.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+tempfile.workspace = true
+updraft-platform-fake.workspace = true

@@ -1,0 +1,298 @@
+[
+  {
+    "seq": 0,
+    "task": "00000000-0000-0000-0000-000000000001",
+    "at_ms": 0,
+    "kind": {
+      "type": "state_changed",
+      "from": "idle",
+      "to": "thinking"
+    }
+  },
+  {
+    "seq": 1,
+    "task": "00000000-0000-0000-0000-000000000001",
+    "at_ms": 10,
+    "kind": {
+      "type": "transcript_partial",
+      "text": "open the"
+    }
+  },
+  {
+    "seq": 2,
+    "task": "00000000-0000-0000-0000-000000000001",
+    "at_ms": 20,
+    "kind": {
+      "type": "transcript_final",
+      "text": "open the mail"
+    }
+  },
+  {
+    "seq": 3,
+    "task": "00000000-0000-0000-0000-000000000001",
+    "at_ms": 30,
+    "kind": {
+      "type": "snapshot_taken",
+      "id": "s1",
+      "elements": 12,
+      "image": false,
+      "ms": 40
+    }
+  },
+  {
+    "seq": 4,
+    "task": "00000000-0000-0000-0000-000000000001",
+    "at_ms": 40,
+    "kind": {
+      "type": "model_request",
+      "model": "gpt-6-luna",
+      "tier": 1,
+      "billing": "chat_gpt_plan",
+      "image": true
+    }
+  },
+  {
+    "seq": 5,
+    "task": "00000000-0000-0000-0000-000000000001",
+    "at_ms": 50,
+    "kind": {
+      "type": "model_first_token",
+      "ms": 420
+    }
+  },
+  {
+    "seq": 6,
+    "task": "00000000-0000-0000-0000-000000000001",
+    "at_ms": 60,
+    "kind": {
+      "type": "model_usage",
+      "model": "gpt-6-luna",
+      "input": 900,
+      "cached": 700,
+      "output": 60
+    }
+  },
+  {
+    "seq": 7,
+    "task": "00000000-0000-0000-0000-000000000001",
+    "at_ms": 70,
+    "kind": {
+      "type": "say",
+      "text": "Opening the mail"
+    }
+  },
+  {
+    "seq": 8,
+    "task": "00000000-0000-0000-0000-000000000001",
+    "at_ms": 80,
+    "kind": {
+      "type": "action_planned",
+      "id": {
+        "response": "resp_1",
+        "call": "call_1",
+        "index": 0
+      },
+      "op": "click",
+      "label": "Click \"New mail\"",
+      "private_label": "Click \"New mail\"",
+      "target": {
+        "x": 10,
+        "y": 20,
+        "w": 100,
+        "h": 30
+      }
+    }
+  },
+  {
+    "seq": 9,
+    "task": "00000000-0000-0000-0000-000000000001",
+    "at_ms": 90,
+    "kind": {
+      "type": "action_started",
+      "id": {
+        "response": "resp_1",
+        "call": "call_1",
+        "index": 0
+      }
+    }
+  },
+  {
+    "seq": 10,
+    "task": "00000000-0000-0000-0000-000000000001",
+    "at_ms": 100,
+    "kind": {
+      "type": "action_ended",
+      "id": {
+        "response": "resp_1",
+        "call": "call_1",
+        "index": 0
+      },
+      "outcome": {
+        "result": "sent"
+      },
+      "ms": 35
+    }
+  },
+  {
+    "seq": 11,
+    "task": "00000000-0000-0000-0000-000000000001",
+    "at_ms": 110,
+    "kind": {
+      "type": "checked",
+      "actions": [
+        {
+          "response": "resp_1",
+          "call": "call_1",
+          "index": 0
+        }
+      ],
+      "passed": true,
+      "expected": "\"Send\" appears"
+    }
+  },
+  {
+    "seq": 12,
+    "task": "00000000-0000-0000-0000-000000000001",
+    "at_ms": 120,
+    "kind": {
+      "type": "waiting_for_app",
+      "app": "olk.exe"
+    }
+  },
+  {
+    "seq": 13,
+    "task": "00000000-0000-0000-0000-000000000001",
+    "at_ms": 130,
+    "kind": {
+      "type": "annotated",
+      "id": {
+        "response": "resp_1",
+        "call": "call_1",
+        "index": 0
+      },
+      "shape": "circle",
+      "element": "k1",
+      "area": {
+        "x": 1,
+        "y": 2,
+        "w": 3,
+        "h": 4
+      },
+      "text": "Here"
+    }
+  },
+  {
+    "seq": 14,
+    "task": "00000000-0000-0000-0000-000000000001",
+    "at_ms": 140,
+    "kind": {
+      "type": "annotations_cleared"
+    }
+  },
+  {
+    "seq": 15,
+    "task": "00000000-0000-0000-0000-000000000001",
+    "at_ms": 150,
+    "kind": {
+      "type": "approval_asked",
+      "request": {
+        "id": "00000000-0000-0000-0000-000000000007",
+        "title": "Click \"Send\"",
+        "reason": "\"Send\" sends or shares something.",
+        "app": "olk.exe",
+        "details": [
+          [
+            "To",
+            "asha@example.com"
+          ]
+        ],
+        "editable_text": null
+      }
+    }
+  },
+  {
+    "seq": 16,
+    "task": "00000000-0000-0000-0000-000000000001",
+    "at_ms": 160,
+    "kind": {
+      "type": "approval_answered",
+      "id": "00000000-0000-0000-0000-000000000007",
+      "decision": {
+        "choice": "approve"
+      }
+    }
+  },
+  {
+    "seq": 17,
+    "task": "00000000-0000-0000-0000-000000000001",
+    "at_ms": 170,
+    "kind": {
+      "type": "approval_answered",
+      "id": "00000000-0000-0000-0000-000000000007",
+      "decision": {
+        "choice": "edit",
+        "text": "x"
+      }
+    }
+  },
+  {
+    "seq": 18,
+    "task": "00000000-0000-0000-0000-000000000001",
+    "at_ms": 180,
+    "kind": {
+      "type": "question_asked",
+      "question": "Which Asha?",
+      "options": [
+        "Asha R"
+      ]
+    }
+  },
+  {
+    "seq": 19,
+    "task": "00000000-0000-0000-0000-000000000001",
+    "at_ms": 190,
+    "kind": {
+      "type": "escalated",
+      "reason": "two checks failed"
+    }
+  },
+  {
+    "seq": 20,
+    "task": "00000000-0000-0000-0000-000000000001",
+    "at_ms": 200,
+    "kind": {
+      "type": "user_took_over"
+    }
+  },
+  {
+    "seq": 21,
+    "task": "00000000-0000-0000-0000-000000000001",
+    "at_ms": 210,
+    "kind": {
+      "type": "stopped",
+      "by": "button",
+      "ms_to_halt": 1
+    }
+  },
+  {
+    "seq": 22,
+    "task": "00000000-0000-0000-0000-000000000001",
+    "at_ms": 220,
+    "kind": {
+      "type": "notice",
+      "text": "Usage limit reached.",
+      "help": "manage_usage"
+    }
+  },
+  {
+    "seq": 23,
+    "task": "00000000-0000-0000-0000-000000000001",
+    "at_ms": 230,
+    "kind": {
+      "type": "task_ended",
+      "status": "done",
+      "summary": "Done",
+      "evidence": "It shows."
+    }
+  }
+]

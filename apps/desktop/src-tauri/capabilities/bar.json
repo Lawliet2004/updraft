@@ -1,0 +1,25 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "bar",
+  "description": "The bar controls a task. It cannot change settings or see keys.",
+  "windows": [
+    "bar"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-start-dragging",
+    "allow-overview",
+    "allow-submit",
+    "allow-stop",
+    "allow-resume",
+    "allow-decide",
+    "allow-dismiss",
+    "allow-focus-bar",
+    "allow-resize-bar",
+    "allow-keep-bar-position",
+    "allow-open-settings",
+    "allow-sign-in",
+    "allow-open-link"
+  ]
+}

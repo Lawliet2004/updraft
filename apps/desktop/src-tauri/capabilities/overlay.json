@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "overlay",
+  "description": "The overlays only draw. They can close a mark, and nothing else.",
+  "windows": [
+    "overlay-*"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-overview",
+    "allow-overlay-place",
+    "allow-remove-mark"
+  ]
+}

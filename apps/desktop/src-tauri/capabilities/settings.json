@@ -1,0 +1,25 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "settings",
+  "description": "Settings manage the account, but cannot start or approve anything.",
+  "windows": [
+    "settings"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-overview",
+    "allow-stop",
+    "allow-save-settings",
+    "allow-sign-in",
+    "allow-cancel-sign-in",
+    "allow-sign-out",
+    "allow-save-key",
+    "allow-delete-key",
+    "allow-refresh-models",
+    "allow-history",
+    "allow-clear-history",
+    "allow-open-link",
+    "allow-quit"
+  ]
+}

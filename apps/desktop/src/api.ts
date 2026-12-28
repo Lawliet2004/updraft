@@ -1,0 +1,70 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { useCallback, useEffect, useState } from "react";
+import type {
+  AgentEvent,
+  Decision,
+  HistoryEntry,
+  Mark,
+  Overview,
+  Problem,
+  Settings,
+} from "./types";
+
+export const api = {
+  overview: () => invoke<Overview>("overview"),
+  submit: (text: string) => invoke<void>("submit", { text }),
+  stop: () => invoke<void>("stop"),
+  resume: () => invoke<void>("resume"),
+  decide: (id: string, decision: Decision) => invoke<void>("decide", { id, decision }),
+  dismiss: () => invoke<void>("dismiss"),
+  focusBar: () => invoke<void>("focus_bar"),
+  resizeBar: (height: number) => invoke<void>("resize_bar", { height }),
+  keepBarPosition: () => invoke<void>("keep_bar_position"),
+  openSettings: () => invoke<void>("open_settings"),
+  saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
+  signIn: (newAccount: boolean) => invoke<boolean>("sign_in", { newAccount }),
+  cancelSignIn: () => invoke<void>("cancel_sign_in"),
+  signOut: () => invoke<"revoked" | "not_confirmed" | "was_not_signed_in">("sign_out"),
+  saveKey: (key: string) => invoke<void>("save_key", { key }),
+  deleteKey: () => invoke<void>("delete_key"),
+  refreshModels: () => invoke<void>("refresh_models"),
+  history: () => invoke<HistoryEntry[]>("history"),
+  clearHistory: () => invoke<void>("clear_history"),
+  overlayPlace: () => invoke<{ x: number; y: number; scale: number }>("overlay_place"),
+  removeMark: (id: string) => invoke<void>("remove_mark", { id }),
+  openLink: (link: "manage_usage" | "api_keys" | "source") => invoke<void>("open_link", { link }),
+  quit: () => invoke<void>("quit"),
+};
+
+export function asProblem(e: unknown): Problem {
+  if (typeof e === "object" && e !== null && "code" in e && "text" in e) return e as Problem;
+  return { code: "other", text: String(e) };
+}
+
+/** Listens for as long as the component is shown. `run` must not change. */
+export function useListener<T>(
+  event: "events" | "marks" | "changed" | "focus-input",
+  run: (payload: T) => void,
+) {
+  useEffect(() => {
+    const stop = listen<T>(event, (e) => run(e.payload));
+    return () => {
+      stop.then((unlisten) => unlisten()).catch(console.error);
+    };
+  }, [event, run]);
+}
+
+export const onEvents = (run: (events: AgentEvent[]) => void) => useListener("events", run);
+export const onMarks = (run: (marks: Mark[]) => void) => useListener("marks", run);
+
+/** The overview, kept up to date. `null` until the first answer. */
+export function useOverview(): Overview | null {
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const load = useCallback(() => {
+    api.overview().then(setOverview).catch(console.error);
+  }, []);
+  useEffect(load, [load]);
+  useListener("changed", load);
+  return overview;
+}

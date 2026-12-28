@@ -15,13 +15,19 @@ lane() { # name, command...
 }
 
 tests() { # Builds once, then runs. Doc tests are not used in this project.
-    cargo test -q --workspace --all-targets
+    cargo test -q --workspace --all-targets --no-fail-fast
 }
 
 windows() {
     # The auth tests need a C compiler for Windows, so CI runs them instead.
     export CARGO_TARGET_DIR=target/win
     rustup target list --installed | grep -q x86_64-pc-windows-msvc || return 1
+    # Embedding the icon needs a Windows tool. Nothing is linked here, so a
+    # stand-in that does nothing is enough.
+    mkdir -p "$logs/bin"
+    printf '#!/bin/sh\nexit 0\n' >"$logs/bin/llvm-rc"
+    chmod +x "$logs/bin/llvm-rc"
+    export PATH="$logs/bin:$PATH"
     cargo clippy -q --workspace --exclude updraft-auth --all-targets \
         --target x86_64-pc-windows-msvc -- -D warnings &&
         cargo clippy -q -p updraft-auth --target x86_64-pc-windows-msvc -- -D warnings
@@ -31,7 +37,17 @@ linux() {
     CARGO_TARGET_DIR=target/clippy cargo clippy -q --workspace --all-targets -- -D warnings
 }
 
+ui() {
+    cd apps/desktop || return 1
+    [ -d node_modules ] || npm ci --no-fund --no-audit || return 1
+    npx tsc --noEmit && npm run -s lint && npx vitest run
+}
+
+# The app embeds the built pages, so they must exist before it compiles.
+[ -f apps/desktop/dist/index.html ] || (cd apps/desktop && npm ci && npm run build) || exit 1
+
 lane fmt cargo fmt --all --check
+lane ui ui
 lane tests tests
 lane clippy linux
 [ "${1:-}" = quick ] || lane windows windows
