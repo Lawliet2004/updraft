@@ -1,0 +1,29 @@
+[package]
+name = "updraft-platform-linux"
+description = "Reads and controls a KDE Plasma desktop on Wayland"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+futures-util.workspace = true
+pipewire = "0.10.1"
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+updraft-core.workspace = true
+updraft-platform.workspace = true
+wayland-backend = "0.3.15"
+wayland-client = "0.31.15"
+wayland-scanner = "0.31.11"
+wayland-protocols = { version = "0.32.13", features = ["client", "staging"] }
+zbus = { version = "6.9.0", default-features = false, features = ["service", "tokio"] }
+
+[lints]
+workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+tracing-subscriber.workspace = true

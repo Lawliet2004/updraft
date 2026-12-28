@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Runs a command inside a separate, invisible KDE desktop with its own home
+# folder, message bus, sound and screen-sharing server. Nothing in it can see or
+# touch the real desktop.
+#
+#   tools/linux-session.sh <command> [arguments]
+#
+# The permission dialog of the portal is answered in advance, but only in the
+# permission store of this throw-away session.
+set -euo pipefail
+work=$(mktemp -d /tmp/updraft-lab-XXXXXX)
+trap 'rm -rf "${work:?}"' EXIT
+mkdir -m 700 "$work/run" "$work/home"
+mkdir -p "$work/home/.config" "$work/home/.local/share/applications"
+export APP=io.github.lawliet2004.updraft
+program=$(command -v "$1")
+printf '[Desktop Entry]\nType=Application\nName=Updraft\nExec=%s\nX-KDE-Wayland-Interfaces=org_kde_kwin_keystate\n' \
+    "$(realpath "$program")" \
+    >"$work/home/.local/share/applications/$APP.desktop"
+printf '[Compositing]\nLatencyPolicy=Low\n' >"$work/home/.config/kwinrc"
+export UPDRAFT_LAB="$work"
+cat >"$work/start.sh" <<'START'
+#!/usr/bin/env bash
+libexec=/usr/libexec
+kde=$(ls /usr/lib/*/libexec/xdg-desktop-portal-kde /usr/libexec/xdg-desktop-portal-kde 2>/dev/null | head -1)
+dbus-update-activation-environment --all 2>/dev/null
+pids=()
+background() { "$@" >>"$UPDRAFT_LAB/services.log" 2>&1 & pids+=($!); }
+background $libexec/at-spi-bus-launcher --launch-immediately
+background $libexec/xdg-permission-store
+sleep 0.4
+gdbus call --session --dest org.freedesktop.impl.portal.PermissionStore \
+    --object-path /org/freedesktop/impl/portal/PermissionStore \
+    --method org.freedesktop.impl.portal.PermissionStore.SetPermission \
+    kde-authorized true remote-desktop "$APP" '["yes"]' >/dev/null
+gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
+    --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled '<true>' >/dev/null
+background env QT_LOGGING_RULES="xdp-kde*=true" "$kde"
+pgrep -f "^$libexec/xdg-desktop-portal\$" -s 0 >/dev/null || background $libexec/xdg-desktop-portal
+sleep 0.6
+"$@" >"$UPDRAFT_LAB/out.log" 2>&1
+echo $? >"$UPDRAFT_LAB/code"
+kill "${pids[@]}" 2>/dev/null
+START
+chmod +x "$work/start.sh"
+printf '%q ' "$work/start.sh" "$@" >"$work/line"
+printf '#!/bin/sh\nexec %s\n' "$(cat "$work/line")" >"$work/session.sh"
+chmod +x "$work/session.sh"
+# The sound and video server must run before KWin. "policy" means that it only
+# connects streams, and never opens the real sound cards or cameras.
+cat >"$work/outer.sh" <<'OUTER'
+#!/usr/bin/env bash
+pipewire >>"$UPDRAFT_LAB/services.log" 2>&1 & a=$!
+sleep 0.3
+wireplumber -p policy >>"$UPDRAFT_LAB/services.log" 2>&1 & b=$!
+"$@"
+kill $a $b 2>/dev/null
+OUTER
+chmod +x "$work/outer.sh"
+env -u DISPLAY -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS -u XAUTHORITY -u SESSION_MANAGER \
+    XDG_RUNTIME_DIR="$work/run" HOME="$work/home" XDG_CONFIG_HOME="$work/home/.config" \
+    XDG_DATA_HOME="$work/home/.local/share" XDG_CACHE_HOME="$work/home/.cache" \
+    XDG_CURRENT_DESKTOP=KDE XDG_SESSION_TYPE=wayland KDE_SESSION_VERSION=6 KDE_FULL_SESSION=true \
+    QT_QPA_PLATFORM=wayland QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 \
+    timeout "${UPDRAFT_LAB_SECONDS:-60}" dbus-run-session -- "$work/outer.sh" kwin_wayland --virtual \
+    --width "${UPDRAFT_LAB_WIDTH:-1280}" --height "${UPDRAFT_LAB_HEIGHT:-800}" \
+    ${UPDRAFT_LAB_KWIN:-} --no-lockscreen --exit-with-session "$work/session.sh" \
+    >"$work/kwin.log" 2>&1 || true
+[ -n "${UPDRAFT_LAB_LOGS:-}" ] && { echo "--- kwin"; tail -25 "$work/kwin.log"; echo "--- services"; tail -25 "$work/services.log"; }
+cat "$work/out.log"
+exit "$(cat "$work/code" 2>/dev/null || echo 99)"

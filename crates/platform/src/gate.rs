@@ -73,6 +73,8 @@ impl InputGate {
 
     /// Either all of the events are sent, or none if the gate is closed.
     pub fn send_all(&self, permit: Permit, events: &[InputEvent]) -> Result<(), GateClosed> {
+        // Without the lock, so that `close` never waits for it.
+        self.sink.wait_turn(events, &|| self.allows(permit));
         let mut held = self.lock();
         // Checked under the lock: `close` may have run while we waited for it.
         if !self.allows(permit) {
@@ -125,6 +127,35 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::*;
+
+    /// Takes a long time to be ready.
+    #[derive(Default)]
+    struct Slow(Mutex<usize>);
+
+    impl InputSink for Slow {
+        fn send(&self, _: &InputEvent) -> Result<(), PlatformError> {
+            *self.0.lock().unwrap() += 1;
+            Ok(())
+        }
+
+        fn wait_turn(&self, _: &[InputEvent], _: &dyn Fn() -> bool) {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+
+    #[test]
+    fn closing_does_not_wait_for_a_slow_turn() {
+        let sink = Arc::new(Slow::default());
+        let gate = Arc::new(InputGate::new(sink.clone()));
+        let (permit, sender) = (gate.open(), gate.clone());
+        let sending = std::thread::spawn(move || sender.send(permit, &InputEvent::Char('a')));
+        std::thread::sleep(Duration::from_millis(50));
+        let start = Instant::now();
+        gate.close();
+        assert!(start.elapsed() < Duration::from_millis(50));
+        assert_eq!(sending.join().unwrap(), Err(GateClosed::Closed));
+        assert_eq!(*sink.0.lock().unwrap(), 0);
+    }
 
     #[derive(Default)]
     struct Log(Mutex<Vec<InputEvent>>);

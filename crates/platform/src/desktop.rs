@@ -155,6 +155,10 @@ pub trait InputSink: Send + Sync {
     fn send_all(&self, events: &[InputEvent]) -> Result<(), PlatformError> {
         events.iter().try_for_each(|e| self.send(e))
     }
+
+    /// Runs before `send_all`, while the user can still stop it. A system that
+    /// has to listen for the user in between waits here, until `open` is false.
+    fn wait_turn(&self, _events: &[InputEvent], _open: &dyn Fn() -> bool) {}
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- What Updraft needs of KWin's keystate interface, written for this project.
+     KWin offers it only to installed apps that name it in their desktop entry. -->
+<protocol name="keystate">
+  <interface name="org_kde_kwin_keystate" version="5">
+    <enum name="key">
+      <entry name="alt" value="3"/>
+      <entry name="control" value="4"/>
+      <entry name="shift" value="5"/>
+      <entry name="meta" value="6"/>
+    </enum>
+    <enum name="state">
+      <entry name="unlocked" value="0"/>
+      <entry name="pressed" value="3"/>
+    </enum>
+    <event name="stateChanged">
+      <arg name="key" type="uint"/>
+      <arg name="state" type="uint"/>
+    </event>
+    <request name="fetchStates"/>
+    <request name="destroy" type="destructor" since="4"/>
+  </interface>
+</protocol>
